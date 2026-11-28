@@ -27,22 +27,7 @@
       "paymentLink": ""
     }
   ],
-  "merch": [
-    {
-      "id": "mch_1",
-      "type": "merch",
-      "title": "",
-      "price": 0,
-      "image": ""
-    },
-    {
-      "id": "mch_2",
-      "type": "merch",
-      "title": "HEAVYWEIGHT HOODIE",
-      "price": 45,
-      "image": ""
-    }
-  ],
+  "merch": [],
   "sections": [
     {
       "id": "sec_mw9y6jvh4jvu",
