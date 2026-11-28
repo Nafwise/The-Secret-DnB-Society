@@ -33,14 +33,14 @@
       "type": "merch",
       "title": "",
       "price": 0,
-      "image": "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&q=80&w=800"
+      "image": ""
     },
     {
       "id": "mch_2",
       "type": "merch",
       "title": "HEAVYWEIGHT HOODIE",
       "price": 45,
-      "image": "https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&q=80&w=800"
+      "image": ""
     }
   ],
   "sections": [
@@ -48,7 +48,7 @@
       "id": "sec_mw9y6jvh4jvu",
       "heading": "NEW SECTION",
       "body": "",
-      "image": "images/new-section-1794270410348-0.jpg",
+      "image": "",
       "buttonText": "",
       "buttonLink": ""
     }
