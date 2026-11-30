@@ -3,7 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>The Secret DnB Collective</title>
+    <title>The Secret DnB Society</title>
+    <!-- What WhatsApp, Instagram, Facebook and iMessage show when someone shares a link to the site.
+         These apps read this file directly, so the Page Text title in the admin doesn't reach them. -->
+    <meta name="description" content="Underground drum and bass events. Tickets, RSVPs and merch.">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="The Secret DnB Society">
+    <meta property="og:title" content="The Secret DnB Society">
+    <meta property="og:description" content="Underground drum and bass events. Tickets, RSVPs and merch.">
+    <meta property="og:image" content="https://tsdnbs.com/images/logo-1796059937662-0.png">
+    <meta property="og:image:width" content="300">
+    <meta property="og:image:height" content="300">
+    <meta name="twitter:card" content="summary">
     
     <!-- Load Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
@@ -16,6 +27,22 @@
 
     <!-- Load HTML5 QR Code Scanner -->
     <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" type="text/javascript"></script>
+
+    <!-- Firebase settings, from the Firebase console: Project settings > Your apps.
+         These values are not secret; the database's security rules protect the data. -->
+    <script>
+        window.FIREBASE_CONFIG = {
+            apiKey: 'AIzaSyCTO2T7oFQ0uQT3A5u7h3b4NCV523y2UKg',
+            authDomain: 'the-rise-of-aquarian-tickets.firebaseapp.com',
+            projectId: 'the-rise-of-aquarian-tickets',
+            storageBucket: 'the-rise-of-aquarian-tickets.firebasestorage.app',
+            messagingSenderId: '593776959665',
+            appId: '1:593776959665:web:ca300914eae9f3702c0290'
+        };
+        window.FIREBASE_DATABASE = 'default';
+        window.tsdbReady = new Promise((resolve) => { window.tsdbResolve = resolve; });
+    </script>
+    <script type="module" src="js/firebase-app.mjs"></script>
 
     <style>
         body { background-color: #09090b; color: #e4e4e7; }
@@ -75,11 +102,14 @@
                     <span class="flex items-center gap-2"><i data-lucide="calendar" class="w-4 h-4 text-lime-400"></i> <span x-text="hero.date"></span></span>
                     <span class="flex items-center gap-2"><i data-lucide="map-pin" class="w-4 h-4 text-lime-400"></i> <span x-text="hero.location"></span></span>
                 </div>
-                <button x-show="!hero.isUnderground" @click="addToCart(hero)" class="bg-white hover:bg-lime-400 text-black font-bold py-4 px-8 uppercase tracking-wider flex items-center gap-2 transition-all duration-300">
+                <button x-show="!hero.isUnderground && safeUrl(hero.paymentLink)" @click="buyTicket(hero)" class="bg-white hover:bg-lime-400 text-black font-bold py-4 px-8 uppercase tracking-wider flex items-center gap-2 transition-all duration-300">
                     <i data-lucide="ticket" class="w-5 h-5"></i>
                     <span x-text="text.heroButton"></span> - £<span x-text="money(hero.price)"></span>
                 </button>
-                <button x-show="hero.isUnderground" @click="rsvpModalOpen = true" class="bg-white hover:bg-lime-400 text-black font-bold py-4 px-8 uppercase tracking-wider transition-all duration-300">
+                <p x-show="!hero.isUnderground && !safeUrl(hero.paymentLink)" class="inline-block border border-zinc-600 text-zinc-300 font-bold py-4 px-8 uppercase tracking-wider">
+                    Tickets on sale soon
+                </p>
+                <button x-show="hero.isUnderground" @click="openRsvp(hero)" class="bg-white hover:bg-lime-400 text-black font-bold py-4 px-8 uppercase tracking-wider transition-all duration-300">
                     Request RSVP
                 </button>
             </div>
@@ -109,15 +139,21 @@
                             <p class="text-zinc-400 text-sm mb-6 font-mono" x-text="event.date"></p>
                             
                             <template x-if="event.isUnderground">
-                                <button @click="rsvpModalOpen = true" class="w-full py-3 border border-zinc-600 hover:border-white hover:bg-white hover:text-black font-bold uppercase tracking-wider transition-all">
+                                <button @click="openRsvp(event)" class="w-full py-3 border border-zinc-600 hover:border-white hover:bg-white hover:text-black font-bold uppercase tracking-wider transition-all">
                                     Request RSVP
                                 </button>
                             </template>
-                            
-                            <template x-if="!event.isUnderground">
-                                <button @click="addToCart(event)" class="w-full py-3 bg-lime-400 text-black hover:bg-lime-500 font-bold uppercase tracking-wider transition-all">
+
+                            <template x-if="!event.isUnderground && safeUrl(event.paymentLink)">
+                                <button @click="buyTicket(event)" class="w-full py-3 bg-lime-400 text-black hover:bg-lime-500 font-bold uppercase tracking-wider transition-all">
                                     Buy Ticket - £<span x-text="money(event.price)"></span>
                                 </button>
+                            </template>
+
+                            <template x-if="!event.isUnderground && !safeUrl(event.paymentLink)">
+                                <p class="w-full py-3 border border-zinc-700 text-zinc-400 text-center font-bold uppercase tracking-wider">
+                                    Tickets on sale soon
+                                </p>
                             </template>
                         </div>
                     </div>
@@ -240,97 +276,78 @@
         <button @click="view = 'cart'" class="mt-8 text-lime-400 hover:text-lime-300 font-bold uppercase">Back to cart</button>
     </main>
 
-    <!-- SUCCESS VIEW -->
-    <main x-show="view === 'success'" class="max-w-3xl mx-auto px-6 py-12 min-h-[80vh] flex flex-col items-center justify-center w-full" style="display: none;">
-        <i data-lucide="check-circle-2" class="w-16 h-16 text-lime-400 mb-6"></i>
-        <h2 class="text-4xl font-black uppercase tracking-tighter mb-2 text-center">Payment Cleared</h2>
-        <p class="text-zinc-400 mb-12 text-center">Your items are secured. Keep this screen or screenshot it for the door.</p>
-        
-        <div class="w-full max-w-md space-y-6">
-            <template x-for="(item, index) in getTickets()" :key="index">
-                <div class="border border-lime-400 bg-zinc-950 p-6 relative overflow-hidden">
-                    <div class="absolute top-0 left-0 w-2 h-full bg-lime-400"></div>
-                    <div class="absolute top-0 right-0 w-full h-1 bg-lime-400"></div>
-                    
-                    <div class="pl-4">
-                        <h3 class="font-black uppercase text-xl mb-1" x-text="item.title"></h3>
-                        <p class="text-sm text-zinc-400 font-mono mb-6" x-text="item.date"></p>
-                        
-                        <div class="bg-white p-4 rounded flex justify-center mb-6">
-                            <!-- Generate a QR Code using an open API -->
-                            <img :src="`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=mock-ticket-${index}&color=000000&bgcolor=ffffff`" alt="Ticket QR Code" class="w-48 h-48"/>
-                        </div>
-                        
-                        <div class="text-center">
-                            <p class="text-xs text-zinc-500 uppercase tracking-widest mb-1">Unique Token ID (Scan at door)</p>
-                            <p class="text-lime-400 font-mono text-sm break-all" x-text="`mock-ticket-${index}`"></p>
-                        </div>
-                    </div>
-                </div>
-            </template>
-
-            <template x-if="getTickets().length === 0">
-                <div class="text-center p-8 border border-zinc-800 bg-zinc-900 w-full">
-                    <i data-lucide="shirt" class="mx-auto w-12 h-12 text-zinc-600 mb-4"></i>
-                    <h3 class="font-bold uppercase text-xl mb-2">Merch Ordered</h3>
-                    <p class="text-zinc-400">Your physical hardware will be shipped to the address provided at checkout.</p>
-                    <button @click="cart = []; view = 'home';" class="mt-6 text-lime-400 hover:text-white font-bold uppercase border border-lime-400 hover:bg-lime-400 hover:text-black px-6 py-2 transition-all">
-                        Back to Intel
-                    </button>
-                </div>
-            </template>
+    <!-- TICKET VIEW: what a buyer sees when they open their ticket link -->
+    <main x-show="view === 'ticket'" class="max-w-md mx-auto px-6 py-12 w-full flex-grow" style="display: none;">
+        <div class="border border-lime-400 bg-zinc-950 p-6 text-center">
+            <p class="text-xs uppercase tracking-widest text-zinc-500 mb-1">Your ticket</p>
+            <h2 class="text-2xl font-black uppercase tracking-tighter mb-6" x-text="ticketPage.eventTitle || (text.brandBefore + ' ' + text.brandHighlight)"></h2>
+            <div x-show="ticketPage.qr" class="bg-white p-3 mx-auto max-w-[300px]" x-html="ticketPage.qr"></div>
+            <p class="font-mono text-lime-400 text-lg mt-4 tracking-widest" x-text="ticketPage.formatted"></p>
+            <p x-show="ticketPage.problem" class="text-red-400 mt-4" x-text="ticketPage.problem"></p>
+            <p class="text-sm text-zinc-400 mt-6">Show this at the door. Take a screenshot in case there's no signal. Don't share it: each ticket can only be scanned once.</p>
         </div>
     </main>
 
     <!-- SCANNER VIEW (DOOR STAFF ONLY) -->
-    <main x-show="view === 'scanner'" class="max-w-md mx-auto px-6 py-12 min-h-[80vh] flex flex-col items-center w-full" style="display: none;">
-        <h2 class="text-3xl font-black uppercase tracking-tighter mb-6 text-center text-white flex items-center gap-2">
-            <i data-lucide="scan" class="text-lime-400"></i> Door Scanner
-        </h2>
+    <main x-show="view === 'scanner'" class="max-w-md mx-auto px-4 py-8 min-h-[80vh] flex flex-col items-center w-full" style="display: none;">
+        <div class="w-full flex items-center justify-between gap-3 mb-4">
+            <h2 class="text-2xl font-black uppercase tracking-tighter text-white flex items-center gap-2">
+                <i data-lucide="scan" class="text-lime-400"></i> Door
+            </h2>
+            <p class="text-sm text-zinc-400"><span class="text-lime-400 font-bold" x-text="admittedCount"></span> let in</p>
+        </div>
+
+        <p x-show="!tsdbOn" class="w-full adm-warn text-sm">The ticket database isn't connected, so tickets can't be checked.</p>
 
         <div class="w-full bg-zinc-900 border border-zinc-800 relative rounded-lg overflow-hidden min-h-[300px] flex items-center justify-center">
-            
-            <!-- Video feed container injected by JS -->
             <div id="qr-reader" class="w-full h-full"></div>
-             
-            <!-- Status Overlays (Valid / Invalid / Duplicate) -->
-            <template x-if="scanStatus !== 'idle'">
-                <div class="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 backdrop-blur-md"
+            <p x-show="cameraMessage" class="absolute inset-x-0 top-1/2 -translate-y-1/2 px-6 text-center text-zinc-400 text-sm" x-text="cameraMessage"></p>
+
+            <!-- Result of each check -->
+            <template x-if="scan.state !== 'idle'">
+                <div class="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center"
                      :class="{
-                         'bg-lime-500/90': scanStatus === 'valid',
-                         'bg-red-600/90': scanStatus === 'invalid',
-                         'bg-yellow-500/90': scanStatus === 'duplicate'
+                         'bg-zinc-800': scan.state === 'checking',
+                         'bg-lime-500': scan.state === 'admitted' || scan.state === 'repeat',
+                         'bg-red-600': ['already_used', 'cancelled', 'not_found', 'unreadable'].includes(scan.state),
+                         'bg-amber-400': scan.state === 'error'
                      }">
-                     
-                    <template x-if="scanStatus === 'valid'">
-                        <i data-lucide="check-circle" class="w-16 h-16 text-black mb-4"></i>
-                    </template>
-                    <template x-if="scanStatus === 'invalid'">
-                        <i data-lucide="x-circle" class="w-16 h-16 text-white mb-4"></i>
-                    </template>
-                    <template x-if="scanStatus === 'duplicate'">
-                        <i data-lucide="alert-triangle" class="w-16 h-16 text-black mb-4"></i>
-                    </template>
-
-                    <h3 class="text-3xl font-black uppercase tracking-tighter mb-2 text-center leading-none" 
-                        :class="scanStatus === 'invalid' ? 'text-white' : 'text-black'" 
-                        x-text="scanResult.message"></h3>
-                     
-                    <template x-if="scanStatus === 'duplicate'">
-                        <p class="text-black font-bold uppercase mb-4 text-center">Scanned at: <br><span class="text-2xl" x-text="scanResult.time"></span></p>
-                    </template>
-
-                    <button @click="resetScanner()" class="mt-8 px-8 py-3 bg-black text-white font-bold uppercase tracking-widest border border-transparent hover:border-white transition-all">
-                        Next Scan
-                    </button>
+                    <h3 class="text-4xl font-black uppercase tracking-tighter leading-none mb-3"
+                        :class="['admitted', 'repeat', 'error'].includes(scan.state) ? 'text-black' : 'text-white'"
+                        x-text="scanTitle"></h3>
+                    <p class="font-bold mb-1" :class="['admitted', 'repeat', 'error'].includes(scan.state) ? 'text-black' : 'text-white'" x-text="scanDetail"></p>
+                    <p class="text-sm opacity-80" :class="['admitted', 'repeat', 'error'].includes(scan.state) ? 'text-black' : 'text-white'" x-text="scanSubDetail"></p>
+                    <div x-show="scan.state !== 'checking'" class="flex flex-wrap justify-center gap-3 mt-6">
+                        <button x-show="scan.state === 'error'" @click="retryScan()" class="px-6 py-3 bg-black text-white font-bold uppercase tracking-widest">Try again</button>
+                        <button @click="nextScan()" class="px-6 py-3 bg-black text-white font-bold uppercase tracking-widest">Next scan</button>
+                    </div>
                 </div>
             </template>
         </div>
-        
-        <p class="text-zinc-500 text-sm mt-6 text-center font-mono">
-            Point camera at raver's screen.
-        </p>
-        <button x-show="role === 'bouncer'" @click="signOut()" class="adm-btn mt-6">Sign out</button>
+
+        <form @submit.prevent="checkTypedCode()" class="w-full flex gap-2 mt-4">
+            <label for="typed-code" class="sr-only">Ticket code</label>
+            <input id="typed-code" x-model="typedCode" class="adm-input font-mono uppercase" autocomplete="off" autocapitalize="characters" placeholder="Or type the code under the QR">
+            <button type="submit" class="adm-btn shrink-0" :disabled="scan.state !== 'idle'">Check</button>
+        </form>
+
+        <div class="w-full mt-8">
+            <h3 class="font-black uppercase mb-2">Door log</h3>
+            <p x-show="scans.length === 0" class="text-sm text-zinc-500">No scans yet.</p>
+            <ul class="space-y-1 text-sm">
+                <template x-for="entry in scans.slice(0, 40)" :key="entry.id">
+                    <li class="flex justify-between gap-3 border-b border-zinc-900 py-1">
+                        <span>
+                            <span class="font-bold" :class="entry.result === 'admitted' ? 'text-lime-400' : 'text-red-400'" x-text="resultLabel(entry.result)"></span>
+                            <span class="text-zinc-300" x-text="entry.holderName || formatCode(entry.ticketId) || ''"></span>
+                        </span>
+                        <span class="text-zinc-500 shrink-0" x-text="fmtTime(entry.at) + ' · ' + (entry.byName || '')"></span>
+                    </li>
+                </template>
+            </ul>
+        </div>
+
+        <button x-show="role === 'bouncer'" @click="signOut()" class="adm-btn mt-8">Sign out</button>
     </main>
 
     <!-- ADMIN VIEW -->
@@ -349,10 +366,6 @@
             <p class="text-sm" :class="publishState === 'error' ? 'text-red-400' : 'text-zinc-300'" x-text="publishMessage || (dirty ? 'You have changes that are not live yet.' : 'Everything is up to date.')"></p>
             <button @click="publish()" :disabled="publishing" class="py-2 px-5 bg-lime-400 text-black font-black uppercase tracking-wider disabled:opacity-50" x-text="publishing ? 'Publishing...' : 'Publish to live site'"></button>
         </div>
-
-        <button x-show="usingStarterLogin && adminTab !== 'login'" @click="adminTab = 'login'" class="w-full text-left border border-yellow-500 text-yellow-300 p-3 mb-6 text-sm">
-            You're still using the starter login. Choose your own here.
-        </button>
 
         <!-- Tabs -->
         <div class="flex flex-wrap gap-2 mb-6">
@@ -379,6 +392,7 @@
                         <div><label class="adm-label">Date and time</label><input class="adm-input" x-model="ev.date" placeholder="OCT 24 / 22:00 - 05:00"></div>
                         <div><label class="adm-label">Location</label><input class="adm-input" x-model="ev.location"></div>
                         <div><label class="adm-label">Ticket price (£)</label><input class="adm-input" type="number" min="0" step="0.01" inputmode="decimal" x-model.number="ev.price" :disabled="ev.isUnderground"></div>
+                        <div><label class="adm-label">Ticket limit (optional)</label><input class="adm-input" type="number" min="0" step="1" inputmode="numeric" x-model.number="ev.capacity" placeholder="For example 80"></div>
                     </div>
                     <label class="flex items-center gap-2 text-sm"><input type="checkbox" x-model="ev.isUnderground" @change="ev.type = ev.isUnderground ? 'rsvp' : 'ticket'"> Underground event (shows "Request RSVP" instead of a price)</label>
                     <div x-show="!ev.isUnderground">
@@ -499,54 +513,207 @@
             <button x-show="sections.length > 0" @click="removeAll(sections, 'extra sections')" class="w-full py-3 border border-red-900 text-red-400 hover:border-red-500 font-bold uppercase tracking-wider">Delete all sections</button>
         </div>
 
-        <!-- Login tab -->
-        <div x-show="adminTab === 'login'" class="max-w-md space-y-4">
-            <p class="text-sm text-zinc-400">Choose your own login. It replaces the starter login on every device, and capitals don't matter. It saves as soon as you press the button.</p>
-            <div><label class="adm-label">New login</label><input class="adm-input" type="password" autocomplete="new-password" x-model="newLogin" @input.stop></div>
-            <div><label class="adm-label">Type it again</label><input class="adm-input" type="password" autocomplete="new-password" x-model="newLoginRepeat" @input.stop></div>
-            <button @click="changeLogin()" :disabled="savingLogin" class="py-2 px-5 bg-lime-400 text-black font-black uppercase disabled:opacity-50" x-text="savingLogin ? 'Saving...' : 'Save new login'"></button>
-            <p x-show="loginMessage" class="text-sm" :class="loginState === 'error' ? 'text-red-400' : 'text-lime-400'" x-text="loginMessage"></p>
-            <div class="adm-warn text-sm text-zinc-300">Use something long and hard to guess, and don't reuse a password from anywhere else.</div>
-        </div>
-
-        <!-- Crew logins tab -->
-        <div x-show="adminTab === 'crew' && role === 'admin'" class="space-y-6">
-            <p class="text-sm text-zinc-400">Bouncers can only open the door scanner. Staff can only edit the site. Changes save as soon as you press the button and take about a minute to apply.</p>
+        <!-- Tickets tab -->
+        <div x-show="adminTab === 'tickets'" class="space-y-6">
+            <p x-show="!tsdbOn" class="adm-warn text-sm">The ticket database isn't connected yet. See "Selling tickets" in Help & Guides.</p>
 
             <div class="border border-zinc-800 bg-zinc-950 p-4 space-y-4">
-                <h3 class="font-black uppercase">Add a login</h3>
+                <h3 class="font-black uppercase">Issue tickets after a Stripe payment</h3>
                 <div class="grid md:grid-cols-2 gap-4">
-                    <div><label class="adm-label">Name</label><input class="adm-input" x-model="crewNew.name" @input.stop placeholder="First name or nickname"></div>
                     <div>
-                        <label class="adm-label">Type</label>
-                        <select class="adm-input" x-model="crewNew.role" @input.stop>
-                            <option value="bouncer">Bouncer (door scanner only)</option>
-                            <option value="staff">Staff (editing only)</option>
+                        <label class="adm-label" for="issue-event">Event</label>
+                        <select id="issue-event" class="adm-input" x-model="issue.eventId" @input.stop>
+                            <template x-for="ev in events" :key="ev.id">
+                                <option :value="ev.id" x-text="ev.title || 'Untitled event'"></option>
+                            </template>
                         </select>
                     </div>
+                    <div>
+                        <label class="adm-label" for="issue-count">Number of tickets</label>
+                        <input id="issue-count" class="adm-input" type="number" min="1" max="20" inputmode="numeric" x-model.number="issue.count" @input.stop>
+                    </div>
+                    <div>
+                        <label class="adm-label" for="issue-email">Buyer's email</label>
+                        <input id="issue-email" class="adm-input" type="email" autocomplete="off" maxlength="120" x-model.trim="issue.email" @input.stop>
+                    </div>
+                    <div>
+                        <label class="adm-label" for="issue-name">Name on ticket (optional)</label>
+                        <input id="issue-name" class="adm-input" maxlength="80" x-model.trim="issue.holderName" @input.stop>
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="adm-label" for="issue-payment">Stripe payment ID</label>
+                        <input id="issue-payment" class="adm-input font-mono" maxlength="80" autocomplete="off" x-model.trim="issue.paymentRef" @input.stop placeholder="pi_...">
+                        <p class="text-xs text-zinc-500 mt-1">It's on the payment's page in Stripe. The site uses it to warn you before issuing twice, and it shows in the door log.</p>
+                    </div>
                 </div>
-                <div>
-                    <label class="adm-label">Their login</label>
-                    <input class="adm-input" type="text" autocomplete="off" autocapitalize="off" x-model="crewNew.login" @input.stop placeholder="At least 6 characters">
-                    <p class="text-xs text-zinc-500 mt-1">Write this down and send it to them. You won't be able to see it again.</p>
+                <button @click="issueTicketsNow()" :disabled="issue.busy || !tsdbOn" class="py-2 px-5 bg-lime-400 text-black font-black uppercase disabled:opacity-50" x-text="issue.busy ? 'Creating...' : 'Create tickets'"></button>
+                <p x-show="issue.message" class="text-sm" :class="issue.state === 'error' ? 'text-red-400' : 'text-lime-400'" x-text="issue.message"></p>
+
+                <div x-show="issue.lastOrder" class="border border-lime-400 p-4 space-y-3">
+                    <p class="text-sm">Now send the ticket link to <b x-text="issue.lastOrder ? issue.lastOrder.email : ''"></b>:</p>
+                    <div class="flex flex-wrap gap-2">
+                        <a :href="issue.lastOrder ? mailtoFor(issue.lastOrder) : '#'" @click="markOrderSent(issue.lastOrder)" class="py-2 px-5 bg-lime-400 text-black font-black uppercase">Email ticket</a>
+                        <button @click="copyText(orderLinks(issue.lastOrder))" class="adm-btn">Copy link</button>
+                    </div>
                 </div>
-                <button @click="addCrewMember()" :disabled="savingCrew" class="py-2 px-5 bg-lime-400 text-black font-black uppercase disabled:opacity-50" x-text="savingCrew ? 'Saving...' : 'Add login'"></button>
-                <p x-show="crewMessage" class="text-sm" :class="crewState === 'error' ? 'text-red-400' : 'text-lime-400'" x-text="crewMessage"></p>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <p class="text-sm text-zinc-300">
+                    <b x-text="issuedFor(issue.eventId)"></b> issued<span x-show="capacityFor(issue.eventId)"> of <b x-text="capacityFor(issue.eventId)"></b></span>,
+                    <b x-text="usedFor(issue.eventId)"></b> used at the door
+                </p>
+                <button @click="exportTickets()" class="adm-btn">Download spreadsheet</button>
+            </div>
+
+            <div>
+                <label class="adm-label" for="ticket-search">Find a ticket</label>
+                <input id="ticket-search" class="adm-input" x-model="ticketSearch" @input.stop placeholder="Name, email, code or payment ID">
             </div>
 
             <div class="space-y-2">
-                <template x-for="member in crew" :key="member.id">
-                    <div class="flex flex-wrap items-center justify-between gap-3 border border-zinc-800 bg-zinc-950 p-3">
-                        <div>
-                            <span class="font-bold uppercase" x-text="member.name"></span>
-                            <span class="text-xs text-zinc-400 uppercase tracking-widest ml-2" x-text="member.role"></span>
+                <template x-for="t in shownTickets" :key="t.id">
+                    <div class="border border-zinc-800 bg-zinc-950 p-3 flex flex-wrap items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <p class="font-bold"><span x-text="t.holderName || t.email"></span> <span class="text-xs uppercase tracking-widest ml-1" :class="statusClass(t.status)" x-text="statusLabel(t)"></span></p>
+                            <p class="text-xs text-zinc-400 break-all"><span x-text="t.email"></span> · <span class="font-mono" x-text="formatCode(t.id)"></span><span x-show="t.paymentRef"> · <span class="font-mono" x-text="t.paymentRef"></span></span></p>
+                            <p class="text-xs text-zinc-500"><span x-text="'Issued ' + fmtTime(t.issuedAt)"></span><span x-show="t.sentAt" x-text="' · emailed ' + fmtTime(t.sentAt)"></span></p>
                         </div>
-                        <button @click="removeCrewMember(member)" :disabled="savingCrew" class="adm-btn !text-red-400 disabled:opacity-50">Remove</button>
+                        <div class="flex flex-wrap gap-2">
+                            <button @click="showTicketQr(t)" class="adm-btn">QR</button>
+                            <a :href="mailtoFor({ email: t.email, holderName: t.holderName, eventTitle: t.eventTitle, codes: [t.id] })" @click="markOrderSent({ codes: [t.id] })" class="adm-btn">Email</a>
+                            <button x-show="t.status !== 'void'" @click="cancelTicket(t)" class="adm-btn !text-red-400">Cancel</button>
+                        </div>
                     </div>
                 </template>
-                <p x-show="crew.length === 0" class="text-sm text-zinc-500">No bouncer or staff logins yet.</p>
+                <p x-show="tsdbOn && shownTickets.length === 0" class="text-sm text-zinc-500">No tickets here yet.</p>
             </div>
-            <div class="adm-warn text-sm text-zinc-300">Names here can be seen by anyone who looks at the website's GitHub page, so use a first name or nickname. Logins stay scrambled.</div>
+        </div>
+
+        <!-- RSVPs tab -->
+        <div x-show="adminTab === 'rsvps'" class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <p class="text-sm text-zinc-300"><b x-text="rsvps.length"></b> RSVPs</p>
+                <button @click="exportRsvps()" class="adm-btn">Download spreadsheet</button>
+            </div>
+            <template x-for="r in rsvps" :key="r.id">
+                <div class="border border-zinc-800 bg-zinc-950 p-3 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <p class="font-bold"><span x-text="r.name"></span> <span class="text-xs uppercase tracking-widest ml-1" :class="r.status === 'contacted' ? 'text-zinc-500' : 'text-lime-400'" x-text="r.status === 'contacted' ? 'Contacted' : 'New'"></span></p>
+                        <p class="text-sm"><a class="text-lime-400 underline" :href="'tel:' + phoneDigits(r.phone)" x-text="r.phone"></a> · <a class="text-lime-400 underline" :href="'sms:' + phoneDigits(r.phone)">Text</a></p>
+                        <p class="text-xs text-zinc-500" x-text="(r.eventTitle || '') + ' · ' + fmtTime(r.createdAt)"></p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button x-show="r.status !== 'contacted'" @click="setRsvpStatus(r, 'contacted')" class="adm-btn">Mark contacted</button>
+                        <button x-show="r.status === 'contacted'" @click="setRsvpStatus(r, 'new')" class="adm-btn">Mark new</button>
+                        <button @click="deleteRsvp(r)" class="adm-btn !text-red-400">Delete</button>
+                    </div>
+                </div>
+            </template>
+            <p x-show="tsdbOn && rsvps.length === 0" class="text-sm text-zinc-500">No RSVPs yet.</p>
+            <p class="text-xs text-zinc-500">If someone asks you to remove their details, delete their RSVP.</p>
+        </div>
+
+        <!-- Door log tab -->
+        <div x-show="adminTab === 'doorlog'" class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <p class="text-sm text-zinc-300"><b x-text="admittedCount"></b> let in, <b x-text="scans.length - admittedCount"></b> refused or repeated</p>
+                <div class="flex gap-2">
+                    <button @click="openScanner()" class="adm-btn">Open scanner</button>
+                    <button @click="exportScans()" class="adm-btn">Download spreadsheet</button>
+                </div>
+            </div>
+            <p class="text-xs text-zinc-500">Every scan is recorded and can't be changed or deleted by anyone, including you.</p>
+            <template x-for="entry in scans" :key="entry.id">
+                <div class="border-b border-zinc-900 py-2 flex flex-wrap justify-between gap-3 text-sm">
+                    <div>
+                        <span class="font-bold" :class="entry.result === 'admitted' ? 'text-lime-400' : 'text-red-400'" x-text="resultLabel(entry.result)"></span>
+                        <span class="text-zinc-200" x-text="entry.holderName || ''"></span>
+                        <span class="text-zinc-500 font-mono text-xs" x-text="entry.ticketId ? formatCode(entry.ticketId) : entry.code"></span>
+                        <span class="text-zinc-500 font-mono text-xs" x-show="paymentFor(entry.ticketId)" x-text="paymentFor(entry.ticketId)"></span>
+                    </div>
+                    <span class="text-zinc-500" x-text="fmtTime(entry.at) + ' · ' + (entry.byName || '')"></span>
+                </div>
+            </template>
+            <p x-show="tsdbOn && scans.length === 0" class="text-sm text-zinc-500">No scans yet.</p>
+        </div>
+
+        <!-- Team tab -->
+        <div x-show="adminTab === 'team'" class="space-y-6">
+            <div class="border border-zinc-800 bg-zinc-950 p-4 space-y-4">
+                <h3 class="font-black uppercase">Add someone</h3>
+                <div class="grid md:grid-cols-2 gap-4">
+                    <div class="md:col-span-2">
+                        <label class="adm-label" for="member-method">How they'll sign in</label>
+                        <select id="member-method" class="adm-input" x-model="newMember.method" @input.stop>
+                            <option value="google">With their Google account (no password to remember)</option>
+                            <option value="password">With an email and password I give them</option>
+                        </select>
+                    </div>
+                    <div><label class="adm-label" for="member-name">Name</label><input id="member-name" class="adm-input" maxlength="60" x-model.trim="newMember.name" @input.stop placeholder="First name or nickname"></div>
+                    <div><label class="adm-label" for="member-email" x-text="newMember.method === 'google' ? 'Their Google email' : 'Their email'"></label><input id="member-email" class="adm-input" type="email" autocomplete="off" maxlength="120" x-model.trim="newMember.email" @input.stop></div>
+                    <div>
+                        <label class="adm-label" for="member-role">What they can do</label>
+                        <select id="member-role" class="adm-input" x-model="newMember.role" @input.stop>
+                            <option value="bouncer">Bouncer: door scanner and door log</option>
+                            <option value="staff">Staff: edit the website only</option>
+                            <option value="admin">Admin: everything</option>
+                        </select>
+                    </div>
+                    <div x-show="newMember.method === 'password'">
+                        <label class="adm-label" for="member-password">Temporary password</label>
+                        <div class="flex gap-2">
+                            <input id="member-password" class="adm-input font-mono" autocomplete="off" x-model="newMember.password" @input.stop>
+                            <button @click="newMember.password = makePassword()" class="adm-btn shrink-0">Make one</button>
+                        </div>
+                    </div>
+                </div>
+                <button @click="addMember()" :disabled="newMember.busy || !tsdbOn" class="py-2 px-5 bg-lime-400 text-black font-black uppercase disabled:opacity-50" x-text="newMember.busy ? 'Adding...' : 'Add to team'"></button>
+                <p x-show="newMember.message" class="text-sm" :class="newMember.state === 'error' ? 'text-red-400' : 'text-lime-400'" x-text="newMember.message"></p>
+                <p x-show="newMember.method === 'google'" class="text-xs text-zinc-500">They tap the padlock, then "Sign in with Google", using that exact Google account. The first time they do, they get the access you chose here.</p>
+                <p x-show="newMember.method === 'password'" class="text-xs text-zinc-500">Tell them the temporary password in person, not by message. Admins and staff can change it under My Account; anyone can use "Forgot password?" on the sign-in box.</p>
+            </div>
+
+            <div x-show="invites.length" class="space-y-2">
+                <h3 class="font-black uppercase text-sm text-zinc-400">Invited, not signed in yet</h3>
+                <template x-for="inv in invites" :key="inv.id">
+                    <div class="flex flex-wrap items-center justify-between gap-3 border border-dashed border-zinc-700 bg-zinc-950 p-3">
+                        <div>
+                            <span class="font-bold" x-text="inv.name"></span>
+                            <span class="text-xs uppercase tracking-widest ml-2 text-zinc-400" x-text="inv.role"></span>
+                            <p class="text-xs text-zinc-500" x-text="inv.id"></p>
+                        </div>
+                        <button @click="cancelInvite(inv)" class="adm-btn !text-red-400">Cancel invite</button>
+                    </div>
+                </template>
+            </div>
+
+            <div class="space-y-2">
+                <template x-for="m in sortedTeam" :key="m.id">
+                    <div class="flex flex-wrap items-center justify-between gap-3 border border-zinc-800 bg-zinc-950 p-3">
+                        <div>
+                            <span class="font-bold" x-text="m.name"></span>
+                            <span class="text-xs uppercase tracking-widest ml-2" :class="m.role === 'removed' ? 'text-red-400' : 'text-zinc-400'" x-text="m.role"></span>
+                            <p class="text-xs text-zinc-500" x-text="m.email || ''"></p>
+                        </div>
+                        <div class="flex flex-wrap gap-2" x-show="!me || m.id !== me.uid">
+                            <button x-show="m.role !== 'removed'" @click="setMemberRole(m, 'removed')" class="adm-btn !text-red-400">Remove</button>
+                            <button x-show="m.role === 'removed'" @click="setMemberRole(m, 'bouncer')" class="adm-btn">Restore as bouncer</button>
+                            <button x-show="m.email" @click="sendReset(m.email)" class="adm-btn">Send password reset</button>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </div>
+
+        <!-- My account tab -->
+        <div x-show="adminTab === 'account'" class="max-w-md space-y-4">
+            <p class="text-sm text-zinc-400">Signed in as <b x-text="me ? me.email : ''"></b>.</p>
+            <div><label class="adm-label" for="pw-current">Current password</label><input id="pw-current" class="adm-input" type="password" autocomplete="current-password" x-model="account.current" @input.stop></div>
+            <div><label class="adm-label" for="pw-new">New password</label><input id="pw-new" class="adm-input" type="password" autocomplete="new-password" x-model="account.next" @input.stop></div>
+            <div><label class="adm-label" for="pw-repeat">Type it again</label><input id="pw-repeat" class="adm-input" type="password" autocomplete="new-password" x-model="account.repeat" @input.stop></div>
+            <button @click="changePassword()" :disabled="account.busy" class="py-2 px-5 bg-lime-400 text-black font-black uppercase disabled:opacity-50" x-text="account.busy ? 'Saving...' : 'Change password'"></button>
+            <p x-show="account.message" class="text-sm" :class="account.state === 'error' ? 'text-red-400' : 'text-lime-400'" x-text="account.message"></p>
         </div>
 
         <!-- Help tab -->
@@ -615,9 +782,9 @@
                     <div class="adm-warn"><b>Only ever paste payment links here.</b> Never paste a Stripe "secret key" (starts with <b>sk_</b>) or a Square "access token" into this page.</div>
                     <p><b>Good to know</b></p>
                     <ul>
-                        <li>Until an item has a link, its checkout is only a demonstration and takes no money.</li>
-                        <li>Every sale appears in your Stripe or Square dashboard. Use that as your guest list on the door.</li>
-                        <li>QR tickets are not created automatically from online sales yet. That needs a small server, and the door scanner is a demonstration until then.</li>
+                        <li>Until an item has a link, it shows "on sale soon" and can't be bought.</li>
+                        <li>Every sale appears in your Stripe or Square dashboard.</li>
+                        <li>For now, ticket QR codes are issued by hand after each payment. See "Selling tickets" below.</li>
                     </ul>
                 </div>
             </div>
@@ -671,19 +838,55 @@
             </div>
 
             <div x-show="role === 'admin'" class="border border-zinc-800 bg-zinc-950">
+                <button @click="toggleHelp('selling')" class="w-full text-left p-4 font-black uppercase">Selling tickets (for now)</button>
+                <div x-show="helpOpen === 'selling'" class="px-4 pb-4">
+                    <p>Until the full version is ready, each ticket is issued by hand after Stripe takes the payment.</p>
+                    <ol>
+                        <li>Stripe emails you when someone pays. Open that payment in Stripe and copy its ID (it starts with <b>pi_</b>) and the buyer's email.</li>
+                        <li>Open <b>Tickets</b>, choose the event, and fill in the email, how many tickets they paid for, their name if you know it, and the payment ID.</li>
+                        <li>Press <b>Create tickets</b>. If that payment already has tickets, the site asks before making more.</li>
+                        <li>Press <b>Email ticket</b>. Your email app opens with their ticket link filled in. Press send.</li>
+                    </ol>
+                    <ul>
+                        <li><b>Refunds:</b> refund in Stripe, then press <b>Cancel</b> on their ticket so it shows red at the door.</li>
+                        <li><b>Lost ticket:</b> find them in Tickets and email the same link again. Don't make a new ticket unless you cancel the old one first.</li>
+                        <li><b>Don't oversell:</b> set a ticket limit on the event (in Events), and the same limit on your Stripe link.</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div x-show="role === 'admin'" class="border border-zinc-800 bg-zinc-950">
+                <button @click="toggleHelp('door')" class="w-full text-left p-4 font-black uppercase">Running the door</button>
+                <div x-show="helpOpen === 'door'" class="px-4 pb-4">
+                    <ol>
+                        <li>Each bouncer signs in on their own phone by tapping the padlock at the bottom of the site.</li>
+                        <li>They point the camera at the ticket's QR code.</li>
+                        <li><b>Green</b> means let them in. The ticket is now used, on every phone.</li>
+                        <li><b>Red</b> means don't let them in: already used (it shows when and by whom), cancelled, or not one of yours.</li>
+                        <li><b>Amber</b> means it couldn't be checked, usually because there's no signal. Never let anyone in on amber. Press <b>Try again</b>.</li>
+                        <li>If someone's phone has died, type the code printed under their QR.</li>
+                    </ol>
+                    <ul>
+                        <li>The door log shows every scan, live, to you and the bouncers. Nobody can edit or delete it.</li>
+                        <li>Before the night, download the tickets spreadsheet as a backup, check the signal at the venue, and have every bouncer scan a test ticket.</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div x-show="role === 'admin'" class="border border-zinc-800 bg-zinc-950">
                 <button @click="toggleHelp('crew')" class="w-full text-left p-4 font-black uppercase">Add bouncers and staff</button>
                 <div x-show="helpOpen === 'crew'" class="px-4 pb-4">
                     <ol>
-                        <li>Open <b>Crew Logins</b>.</li>
-                        <li>Enter their name, choose <b>Bouncer</b> or <b>Staff</b>, and make up a login for them.</li>
-                        <li>Press <b>Add login</b>, then send them the login privately.</li>
-                        <li>After about a minute they can click the padlock, enter it, and go straight to the right place.</li>
+                        <li>Open <b>Team</b>.</li>
+                        <li>If they have a Google account, choose <b>With their Google account</b> and enter that Google email. Otherwise choose email and password, and press <b>Make one</b> for a temporary password.</li>
+                        <li>Enter their name, choose what they can do, and press <b>Add to team</b>.</li>
+                        <li>They tap the padlock and press <b>Sign in with Google</b>, or sign in with the email and password you told them in person. It works straight away.</li>
                     </ol>
                     <ul>
-                        <li><b>Someone forgot their login:</b> remove them and add them again with a new one. Nobody can look up an old login.</li>
-                        <li><b>Someone has left:</b> press <b>Remove</b>. Their login stops working after about a minute.</li>
+                        <li><b>Someone has left:</b> press <b>Remove</b>. They lose access straight away.</li>
+                        <li><b>Someone forgot their password:</b> press <b>Send password reset</b>, or they can use "Forgot password?" on the sign-in box.</li>
                     </ul>
-                    <div class="adm-warn"><b>Staff can edit without the GitHub key, but they can't publish.</b> To let them publish, they'd need the key on their own device. Only give it to someone you fully trust, because it can change anything on the site.</div>
+                    <div class="adm-warn"><b>Staff can edit without the GitHub key, but they can't publish.</b> To publish they'd need the key on their own device. Only give it to someone you fully trust, because it can change anything on the site.</div>
                 </div>
             </div>
 
@@ -695,8 +898,8 @@
                         <li><b>It says the key isn't working:</b> the key has probably run out. Go through First-time setup again to make a new one.</li>
                         <li><b>I made a mistake:</b> if you haven't published, just refresh the page and your changes disappear. If you have, change it back and publish again.</li>
                         <li><b>It works on one device but says another needs connecting:</b> paste the same key into First-time setup on that device. If you no longer have the message, the owner of the Nafwise GitHub account will need to make a new key.</li>
-                        <li><b>I changed my login and it isn't working yet:</b> a new login takes about a minute to reach the site. Wait, then try again.</li>
-                        <li><b>I forgot my login:</b> ask the owner of the Nafwise GitHub account to delete the file called <b>admin.json</b> from the website's GitHub page. The starter login will then work again, and you can choose a new one.</li>
+                        <li><b>I forgot my password:</b> press "Forgot password?" on the sign-in box and follow the email.</li>
+                        <li><b>The scanner keeps showing amber:</b> the phone has no signal or has lost its connection. Move to better signal, or check names against the downloaded spreadsheet.</li>
                     </ul>
                 </div>
             </div>
@@ -704,9 +907,7 @@
     </main>
 
     <!-- BACK TO ADMIN SHORTCUT -->
-    <button x-show="canEdit && view !== 'admin'" @click="view = 'admin'; window.scrollTo(0,0)" class="fixed bottom-4 left-4 z-50 py-3 px-5 bg-lime-400 text-black font-black uppercase tracking-wider shadow-lg" style="display: none;">
-        Back to admin
-    </button>
+    <button x-show="(canEdit && view !== 'admin') || (role === 'bouncer' && view !== 'scanner')" @click="goToWorkspace()" class="fixed bottom-4 left-4 z-50 py-3 px-5 bg-lime-400 text-black font-black uppercase tracking-wider shadow-lg" style="display: none;" x-text="role === 'bouncer' ? 'Back to scanner' : 'Back to admin'"></button>
 
     <!-- CREW ACCESS MODAL -->
     <div x-show="crewModalOpen" @click.self="crewModalOpen = false" class="fixed inset-0 z-[100] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4" style="display: none;">
@@ -718,61 +919,78 @@
                 <i data-lucide="lock" class="text-lime-400"></i> Crew Access
             </h3>
             <form @submit.prevent="crewSignIn()" class="space-y-3">
-                <label class="adm-label">Your login</label>
-                <input x-model="crewName" type="password" autocomplete="off" autocapitalize="off" class="adm-input" placeholder="Enter login" />
+                <p x-show="!tsdbOn" class="text-sm text-zinc-400">Sign-in isn't set up yet.</p>
+                <button type="button" @click="googleSignIn()" :disabled="signingIn || !tsdbOn" class="w-full py-3 bg-white text-black hover:bg-lime-400 font-bold uppercase tracking-wider transition-all disabled:opacity-50">Sign in with Google</button>
+                <p class="text-xs text-zinc-500 text-center pt-2">Or with email and password</p>
+                <div>
+                    <label class="adm-label" for="crew-email">Email</label>
+                    <input id="crew-email" x-model.trim="crewEmail" type="email" autocomplete="username" class="adm-input">
+                </div>
+                <div>
+                    <label class="adm-label" for="crew-password">Password</label>
+                    <input id="crew-password" x-model="crewPassword" type="password" autocomplete="current-password" class="adm-input">
+                </div>
                 <p x-show="crewError" class="text-sm text-red-400" x-text="crewError"></p>
-                <button type="submit" :disabled="signingIn" class="w-full py-3 bg-lime-400 text-black hover:bg-lime-500 font-bold uppercase tracking-wider transition-all disabled:opacity-50" x-text="signingIn ? 'Checking...' : 'Sign in'"></button>
+                <p x-show="crewNotice" class="text-sm text-lime-400" x-text="crewNotice"></p>
+                <button type="submit" :disabled="signingIn || !tsdbOn" class="w-full py-3 bg-lime-400 text-black hover:bg-lime-500 font-bold uppercase tracking-wider transition-all disabled:opacity-50" x-text="signingIn ? 'Checking...' : 'Sign in'"></button>
+                <button type="button" @click="forgotPassword()" :disabled="!tsdbOn" class="text-sm text-zinc-400 underline">Forgot password?</button>
             </form>
         </div>
     </div>
 
     <!-- RSVP MODAL -->
-    <div x-show="rsvpModalOpen" class="fixed inset-0 z-[100] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4" style="display: none;">
-        <div class="bg-zinc-950 border border-zinc-800 w-full max-w-md relative" @click.away="rsvpModalOpen = false; rsvpComplete = false;">
-            <button @click="rsvpModalOpen = false; rsvpComplete = false;" class="absolute top-4 right-4 text-zinc-500 hover:text-white">
+    <div x-show="rsvpModalOpen" @click.self="closeRsvp()" class="fixed inset-0 z-[100] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4" style="display: none;">
+        <div class="bg-zinc-950 border border-zinc-800 w-full max-w-md relative">
+            <button @click="closeRsvp()" class="absolute top-4 right-4 text-zinc-500 hover:text-white" aria-label="Close">
                 <i data-lucide="x"></i>
             </button>
-            
-            <div class="p-8">
-                <template x-if="rsvpComplete">
-                    <div class="text-center py-8">
-                        <i data-lucide="qr-code" class="mx-auto w-12 h-12 text-red-500 mb-4"></i>
-                        <h3 class="text-2xl font-black uppercase mb-2 text-white">RSVP Logged</h3>
-                        <p class="text-zinc-400 mb-6">Your QR code and payment instructions have been sent. The location will drop 2 hours before.</p>
-                        <button @click="rsvpModalOpen = false; rsvpComplete = false;" class="w-full py-3 bg-white text-black font-bold uppercase tracking-wider">
-                            Close
-                        </button>
-                    </div>
-                </template>
 
-                <template x-if="!rsvpComplete">
-                    <div>
-                        <h3 class="text-2xl font-black uppercase mb-2 text-white flex items-center gap-2">
-                            <i data-lucide="skull" class="text-red-500"></i> Underground RSVP
-                        </h3>
-                        <p class="text-sm text-zinc-400 mb-6 font-mono">
-                            Location is strictly protected. Enter details to receive the encrypted payment link and door token.
-                        </p>
-                        
-                        <form @submit.prevent="rsvpComplete = true" class="space-y-4">
-                            <div>
-                                <label class="block text-xs uppercase tracking-widest text-zinc-500 mb-1">Alias / Name</label>
-                                <input required type="text" class="w-full bg-zinc-900 border border-zinc-800 text-white p-3 focus:outline-none focus:border-red-500 transition-colors" placeholder="e.g. MC KILLED IT" />
-                            </div>
-                            <div>
-                                <label class="block text-xs uppercase tracking-widest text-zinc-500 mb-1">Mobile Number (For Drop)</label>
-                                <input required type="tel" class="w-full bg-zinc-900 border border-zinc-800 text-white p-3 focus:outline-none focus:border-red-500 transition-colors" placeholder="+44 7..." />
-                            </div>
-                            
-                            <div class="pt-4">
-                                <button type="submit" class="w-full py-4 border border-red-500 text-red-500 hover:bg-red-500 hover:text-white font-black uppercase tracking-widest transition-all">
-                                    Request Entry Token
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </template>
+            <div class="p-8">
+                <div x-show="rsvp.done" class="text-center py-8">
+                    <h3 class="text-2xl font-black uppercase mb-2 text-white">You're on the list</h3>
+                    <p class="text-zinc-400 mb-6">We'll be in touch on that number before the event.</p>
+                    <button @click="closeRsvp()" class="w-full py-3 bg-white text-black font-bold uppercase tracking-wider">Close</button>
+                </div>
+
+                <div x-show="!rsvp.done">
+                    <h3 class="text-2xl font-black uppercase mb-1 text-white flex items-center gap-2">
+                        <i data-lucide="skull" class="text-red-500"></i> Underground RSVP
+                    </h3>
+                    <p class="text-sm text-zinc-300 mb-1" x-text="rsvp.eventTitle"></p>
+                    <p class="text-sm text-zinc-400 mb-6 font-mono">Leave your name and number and we'll get in touch before the event.</p>
+
+                    <form @submit.prevent="sendRsvp()" class="space-y-4">
+                        <div class="hidden" aria-hidden="true">
+                            <label>Leave this empty <input tabindex="-1" autocomplete="off" x-model="rsvp.website"></label>
+                        </div>
+                        <div>
+                            <label for="rsvp-name" class="block text-xs uppercase tracking-widest text-zinc-500 mb-1">Alias / Name</label>
+                            <input id="rsvp-name" required maxlength="80" type="text" x-model.trim="rsvp.name" class="w-full bg-zinc-900 border border-zinc-800 text-white p-3 focus:outline-none focus:border-red-500 transition-colors" placeholder="e.g. MC KILLED IT" />
+                        </div>
+                        <div>
+                            <label for="rsvp-phone" class="block text-xs uppercase tracking-widest text-zinc-500 mb-1">Mobile number</label>
+                            <input id="rsvp-phone" required maxlength="20" type="tel" autocomplete="tel" x-model.trim="rsvp.phone" class="w-full bg-zinc-900 border border-zinc-800 text-white p-3 focus:outline-none focus:border-red-500 transition-colors" placeholder="+44 7..." />
+                        </div>
+                        <p class="text-xs text-zinc-500">We only use your number to contact you about this event, and you can ask us to delete it at any time.</p>
+                        <p x-show="rsvp.error" class="text-sm text-red-400" x-text="rsvp.error"></p>
+                        <div class="pt-2">
+                            <button type="submit" :disabled="rsvp.busy" class="w-full py-4 border border-red-500 text-red-500 hover:bg-red-500 hover:text-white font-black uppercase tracking-widest transition-all disabled:opacity-50" x-text="rsvp.busy ? 'Sending...' : 'Request entry'"></button>
+                        </div>
+                    </form>
+                </div>
             </div>
+        </div>
+    </div>
+
+    <!-- TICKET QR (for admins, to show or copy one ticket) -->
+    <div x-show="qrModal.open" @click.self="qrModal.open = false" class="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4" style="display: none;">
+        <div class="bg-zinc-950 border border-zinc-800 w-full max-w-sm p-6 text-center relative">
+            <button @click="qrModal.open = false" class="absolute top-3 right-3 text-zinc-500 hover:text-white" aria-label="Close"><i data-lucide="x"></i></button>
+            <h3 class="font-black uppercase mb-1" x-text="qrModal.title"></h3>
+            <p class="text-sm text-zinc-400 mb-4" x-text="qrModal.name"></p>
+            <div class="bg-white p-3" x-html="qrModal.svg"></div>
+            <p class="font-mono text-lime-400 mt-3" x-text="qrModal.formatted"></p>
+            <button @click="copyText(qrModal.link)" class="adm-btn mt-4">Copy link</button>
         </div>
     </div>
 
@@ -801,50 +1019,86 @@
             }, 30);
         }).observe(document.body, { childList: true, subtree: true });
 
-        // Logins only decide which screens open in the browser. The starter login is
-        // visible to anyone who reads this file until the admin replaces it. Other
-        // logins are salted hashes in the public admin.json and crew.json. The real
-        // protection is the private GitHub key that saving needs.
-        const ADMIN_NAME = 'motze';
-        const LOGIN_ITERATIONS = 600000;
+        // Sign-in, tickets, the door log and RSVPs use the Firebase database
+        // (js/firebase-app.mjs), whose security rules decide what each person can do.
+        // Publishing the website's content still uses the GitHub key on this device.
         const GITHUB = { owner: 'Nafwise', repo: 'The-Secret-DnB-Society', branch: 'main' };
         const GITHUB_KEY_STORAGE = 'secretDnbGithubKey';
-        const SECRET_KEY_PATTERN = /\b[sr]k_(live|test)_|\bsq0[a-z]{3}-|\bEAAA[\w-]{20,}/;
+        const SECRET_KEY_PATTERN = /\b[sr]k_(live|test)_|\bsq0[a-z]{3}-|\bEAAA[\w-]{20,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_/;
+        const STAFF_ROLES = ['admin', 'staff', 'bouncer'];
+
+        let tsdb = null;           // the database connection, once it's ready
+        let camera = null;         // the door scanner's camera, while it's running
+        let cameraStarting = false;
+        let unwatchers = [];       // live database listeners, stopped on sign-out
+
+        function withTimeout(promise, ms) {
+            const timeout = new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('Timed out'), { code: 'timeout' })), ms));
+            return Promise.race([promise, timeout]);
+        }
+
+        function authProblem(err) {
+            const code = (err && err.code) || '';
+            if (['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].includes(code)) return 'Email or password not recognised.';
+            if (code === 'auth/too-many-requests') return 'Too many tries. Wait a few minutes, or use "Forgot password?".';
+            if (code === 'auth/network-request-failed' || code === 'unavailable' || code === 'timeout') return 'No connection. Check your signal and try again.';
+            if (code === 'auth/email-already-in-use') return 'That email already has an account. If they were removed, press "Restore" next to their name.';
+            if (code === 'auth/weak-password') return 'Choose a longer password (at least 8 characters).';
+            if (code === 'auth/requires-recent-login') return 'Please sign out and back in, then try again.';
+            if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return '';
+            if (code === 'auth/popup-blocked') return 'Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.';
+            if (code === 'auth/unauthorized-domain' || code === 'auth/operation-not-allowed') return "Google sign-in isn't switched on for this site yet.";
+            if (code === 'auth/account-exists-with-different-credential') return 'That email already signs in with a password. Use email and password instead.';
+            if (code === 'permission-denied') return "You don't have permission to do that.";
+            return 'Something went wrong. Please try again.';
+        }
 
         function secretApp() {
             return {
                 view: 'home', // 'home', 'cart', 'pay', 'success', 'scanner', 'admin'
                 cart: [],
                 rsvpModalOpen: false,
-                rsvpComplete: false,
 
                 contentReady: false,
+                contentLoadFailed: false,
                 crewModalOpen: false,
-                crewName: '',
+                crewEmail: '',
+                crewPassword: '',
                 crewError: '',
+                crewNotice: '',
+                signingIn: false,
+                pendingSignIn: false,
+                tsdbOn: false,
+                me: null, // { uid, name, email } once signed in
                 role: '', // '', 'admin', 'staff', 'bouncer'
-                crew: [],
-                crewNew: { name: '', role: 'bouncer', login: '' },
-                savingCrew: false,
-                crewState: '',
-                crewMessage: '',
                 adminTab: 'events',
                 adminTabs: [
-                    { id: 'events', label: 'Events' },
-                    { id: 'merch', label: 'Merch' },
-                    { id: 'text', label: 'Page Text' },
-                    { id: 'sections', label: 'Sections' },
-                    { id: 'login', label: 'My Login', adminOnly: true },
-                    { id: 'crew', label: 'Crew Logins', adminOnly: true },
-                    { id: 'help', label: 'Help & Guides' }
+                    { id: 'events', label: 'Events', roles: ['admin', 'staff'] },
+                    { id: 'merch', label: 'Merch', roles: ['admin', 'staff'] },
+                    { id: 'text', label: 'Page Text', roles: ['admin', 'staff'] },
+                    { id: 'sections', label: 'Sections', roles: ['admin', 'staff'] },
+                    { id: 'tickets', label: 'Tickets', roles: ['admin'] },
+                    { id: 'rsvps', label: 'RSVPs', roles: ['admin'] },
+                    { id: 'doorlog', label: 'Door Log', roles: ['admin'] },
+                    { id: 'team', label: 'Team', roles: ['admin'] },
+                    { id: 'account', label: 'My Account', roles: ['admin', 'staff'] },
+                    { id: 'help', label: 'Help & Guides', roles: ['admin', 'staff'] }
                 ],
-                signingIn: false,
-                usingStarterLogin: false,
-                newLogin: '',
-                newLoginRepeat: '',
-                savingLogin: false,
-                loginState: '',
-                loginMessage: '',
+                tickets: [],
+                scans: [],
+                rsvps: [],
+                team: [],
+                invites: [],
+                ticketSearch: '',
+                issue: { eventId: '', email: '', holderName: '', count: 1, paymentRef: '', busy: false, state: '', message: '', lastOrder: null },
+                newMember: { method: 'google', name: '', email: '', role: 'bouncer', password: '', busy: false, state: '', message: '' },
+                account: { current: '', next: '', repeat: '', busy: false, state: '', message: '' },
+                rsvp: { eventId: '', eventTitle: '', name: '', phone: '', website: '', busy: false, error: '', done: false },
+                qrModal: { open: false, title: '', name: '', svg: '', formatted: '', link: '' },
+                ticketPage: { eventTitle: '', qr: '', formatted: '', problem: '' },
+                scan: { state: 'idle', result: null, lastText: '' },
+                typedCode: '',
+                cameraMessage: '',
                 helpOpen: 'setup',
                 dirty: false,
                 publishing: false,
@@ -856,25 +1110,10 @@
                 uploadedImages: {}, // photo data => its path in the repo
                 imageLinkErrors: {}, // item id => problem with its pasted image link
 
-                html5QrCode: null,
-                scanStatus: 'idle', // 'idle', 'valid', 'invalid', 'duplicate'
-                scanResult: null,
-                
-                // This simulates your backend database table
-                mockDatabase: {
-                    'mock-ticket-0': { scanned: false, type: 'Ticket' },
-                    'mock-ticket-1': { scanned: false, type: 'Ticket' },
-                    'mock-ticket-2': { scanned: false, type: 'Ticket' }
-                },
-
                 init() {
-                    // Safety protocol: Shut off the camera if they navigate away from the scanner via the header
+                    // The camera only runs while the scanner screen is showing.
                     this.$watch('view', (newView, oldView) => {
-                        if (oldView === 'scanner' && newView !== 'scanner') {
-                            if (this.html5QrCode) {
-                                this.html5QrCode.stop().catch(e => console.log("Camera already stopped."));
-                            }
-                        }
+                        if (oldView === 'scanner' && newView !== 'scanner') this.stopCamera();
                     });
 
                     try { this.ghToken = localStorage.getItem(GITHUB_KEY_STORAGE) || ''; } catch (e) {}
@@ -884,6 +1123,7 @@
                     });
 
                     this.loadContent();
+                    this.connectDatabase();
                 },
 
                 // Loads what the admin last published. Until the first publish there
@@ -893,6 +1133,7 @@
                     const timer = setTimeout(() => controller.abort(), 4000);
                     try {
                         const res = await fetch('content.json?t=' + Date.now(), { cache: 'no-store', signal: controller.signal });
+                        if (!res.ok && res.status !== 404) this.contentLoadFailed = true;
                         if (res.ok) {
                             const data = await res.json();
                             if (Array.isArray(data.events)) this.events = data.events;
@@ -907,10 +1148,13 @@
                             });
                         }
                     } catch (e) {
+                        // Publishing from built-in content would overwrite the live site, so it's blocked.
+                        this.contentLoadFailed = true;
                         console.info('Using built-in content:', e.message);
                     } finally {
                         clearTimeout(timer);
                         this.contentReady = true;
+                        if (!this.issue.eventId && this.events[0]) this.issue.eventId = this.events[0].id;
                     }
                 },
 
@@ -919,7 +1163,7 @@
                 },
 
                 get visibleTabs() {
-                    return this.adminTabs.filter(tab => this.role === 'admin' || !tab.adminOnly);
+                    return this.adminTabs.filter(tab => tab.roles.includes(this.role));
                 },
 
                 get hero() {
@@ -985,14 +1229,14 @@
                 },
 
                 text: {
-                    pageTitle: 'The Secret DnB Collective',
+                    pageTitle: 'The Secret DnB Society',
                     brandBefore: 'The Secret',
                     brandHighlight: 'DnB',
                     heroBadge: 'Next Event',
                     heroButton: 'Secure Ticket',
                     eventsHeading: 'Upcoming Intel',
                     merchHeading: 'Hardware (Merch)',
-                    footer: '© 2026 The Secret Collective. Built for the underground.'
+                    footer: '© 2026 The Secret DnB Society. Built for the underground.'
                 },
 
                 sections: [],
@@ -1030,231 +1274,532 @@
                     return this.cart.reduce((total, item) => total + (Number(item.price) || 0), 0);
                 },
 
-                getTickets() {
-                    return this.cart.filter(item => item.type === 'ticket');
-                },
-
                 checkout() {
-                    // With no payment links set up yet, keep the demo ticket flow.
-                    if (!this.cart.some(item => this.safeUrl(item.paymentLink))) {
-                        this.view = 'success';
-                        window.scrollTo(0,0);
-                        return;
-                    }
-
-                    // A single item goes straight to its payment page.
-                    if (this.cart.length === 1) {
+                    // A single item with a link goes straight to its payment page.
+                    if (this.cart.length === 1 && this.safeUrl(this.cart[0].paymentLink)) {
                         window.location.href = this.safeUrl(this.cart[0].paymentLink);
                         return;
                     }
-
+                    // Otherwise each item gets its own pay button, or "not on sale online yet".
                     this.view = 'pay';
                     window.scrollTo(0,0);
                 },
 
-                openCrew() {
-                    if (this.role === 'bouncer') {
-                        this.openScanner();
+                // Tickets are bought on the event's Stripe page. For now the admin then
+                // issues the QR ticket by hand from the Tickets tab.
+                buyTicket(event) {
+                    const link = this.safeUrl(event.paymentLink);
+                    if (link) window.location.href = link;
+                },
+
+                // ---- Database connection and signing in ----
+
+                async connectDatabase() {
+                    const fallback = new Promise((resolve) => setTimeout(() => resolve(window.tsdb || null), 10000));
+                    const api = await Promise.race([window.tsdbReady, fallback]);
+                    tsdb = api;
+                    this.tsdbOn = !!(api && api.configured);
+                    this.showTicketFromLink();
+                    if (this.tsdbOn) tsdb.onUser((user) => this.onUserChanged(user));
+                },
+
+                // A buyer's ticket link (?t=CODE) shows their QR code. This needs no database.
+                showTicketFromLink() {
+                    const params = new URLSearchParams(location.search);
+                    if (!params.has('t')) return;
+                    this.ticketPage.eventTitle = (params.get('e') || '').slice(0, 80);
+                    const code = tsdb ? tsdb.parseScannedCode(params.get('t')) : null;
+                    if (code) {
+                        this.ticketPage.qr = tsdb.qrSvg(tsdb.ticketLink(code, this.ticketPage.eventTitle));
+                        this.ticketPage.formatted = tsdb.formatCode(code);
+                    } else {
+                        this.ticketPage.problem = tsdb
+                            ? 'This ticket link looks incomplete. Check you copied all of it.'
+                            : "The ticket couldn't load. Check your signal and refresh the page.";
+                    }
+                    this.view = 'ticket';
+                },
+
+                async onUserChanged(user) {
+                    this.stopWatching();
+                    if (!user) {
+                        this.me = null;
+                        this.role = '';
                         return;
                     }
-                    this.crewName = '';
+                    let profile;
+                    try {
+                        profile = await tsdb.getProfile(user.uid);
+                        // First Google sign-in: take up the invite made for this email, if there is one.
+                        // An email-and-password account isn't allowed to read invites, which just means "no invite".
+                        if (!profile) profile = await tsdb.claimInvite(user).catch((err) => {
+                            if (err && err.code === 'permission-denied') return null;
+                            throw err;
+                        });
+                    } catch (e) {
+                        // Probably no signal. Stay signed in and try again shortly.
+                        this.crewError = "Signed in, but couldn't check your access yet. Retrying...";
+                        setTimeout(() => { if (!this.role && tsdb) this.onUserChanged(user); }, 5000);
+                        return;
+                    }
+                    if (!profile || !STAFF_ROLES.includes(profile.role)) {
+                        this.pendingSignIn = false;
+                        await tsdb.signOut();
+                        this.crewError = "This login doesn't have access. Ask the admin to add you to the team.";
+                        return;
+                    }
                     this.crewError = '';
+                    this.me = { uid: user.uid, name: profile.name || user.email, email: user.email };
+                    this.role = profile.role;
+                    this.startWatching();
+                    if (this.pendingSignIn) {
+                        this.pendingSignIn = false;
+                        this.crewModalOpen = false;
+                        this.crewPassword = '';
+                        this.goToWorkspace();
+                    }
+                },
+
+                startWatching() {
+                    const report = (what) => (err) => console.error('Live ' + what + ' stopped:', err);
+                    if (this.role === 'admin' || this.role === 'bouncer') {
+                        unwatchers.push(tsdb.watchScans((rows) => { this.scans = rows; }, report('door log')));
+                    }
+                    if (this.role === 'admin') {
+                        unwatchers.push(tsdb.watchTickets((rows) => { this.tickets = rows; }, report('tickets')));
+                        unwatchers.push(tsdb.watchRsvps((rows) => { this.rsvps = rows; }, report('RSVPs')));
+                        unwatchers.push(tsdb.watchTeam((rows) => { this.team = rows; }, report('team')));
+                        unwatchers.push(tsdb.watchInvites((rows) => { this.invites = rows; }, report('invites')));
+                    }
+                },
+
+                stopWatching() {
+                    unwatchers.forEach((stop) => { try { stop(); } catch (e) { /* already stopped */ } });
+                    unwatchers = [];
+                    this.tickets = [];
+                    this.scans = [];
+                    this.rsvps = [];
+                    this.team = [];
+                    this.invites = [];
+                },
+
+                openCrew() {
+                    if (this.role) {
+                        this.goToWorkspace();
+                        return;
+                    }
+                    this.crewNotice = '';
                     this.crewModalOpen = true;
                 },
 
-                async crewSignIn() {
-                    if (this.signingIn) return;
-                    this.signingIn = true;
-                    this.crewError = '';
-                    try {
-                        const attempt = this.crewName.trim().toLowerCase();
-                        const [saved, crewFile] = await Promise.all([this.loadSavedLogin(), this.loadCrewFile()]);
-                        const isAdmin = saved
-                            ? await this.hashLogin(attempt, this.fromBase64(saved.salt), saved.iterations) === saved.hash
-                            : attempt === ADMIN_NAME;
-
-                        let member = null;
-                        if (!isAdmin && crewFile) {
-                            const hash = await this.hashLogin(attempt, this.fromBase64(crewFile.salt), crewFile.iterations);
-                            member = crewFile.members.find(m => m.hash === hash) || null;
-                        }
-
-                        if (!isAdmin && !member) {
-                            this.crewError = 'Login not recognised.';
-                            return;
-                        }
-
-                        this.role = isAdmin ? 'admin' : member.role;
-                        this.crewModalOpen = false;
-                        if (this.role === 'bouncer') {
-                            this.openScanner();
-                            return;
-                        }
-                        this.usingStarterLogin = isAdmin && !saved;
-                        this.crew = isAdmin && crewFile ? crewFile.members : [];
-                        this.adminTab = isAdmin && !this.ghToken ? 'help' : 'events';
+                goToWorkspace() {
+                    if (this.role === 'bouncer') {
+                        this.openScanner();
+                    } else if (this.canEdit) {
                         this.view = 'admin';
                         window.scrollTo(0,0);
-                    } catch (e) {
-                        this.crewError = 'Something went wrong. Please try again.';
+                    }
+                },
+
+                async crewSignIn() {
+                    if (this.signingIn || !this.tsdbOn) return;
+                    this.signingIn = true;
+                    this.crewError = '';
+                    this.crewNotice = '';
+                    this.pendingSignIn = true;
+                    try {
+                        await tsdb.signIn(this.crewEmail, this.crewPassword);
+                    } catch (err) {
+                        this.pendingSignIn = false;
+                        this.crewError = authProblem(err);
                     } finally {
                         this.signingIn = false;
                     }
                 },
 
-                // Checked at each sign-in. With no admin.json the starter login applies.
-                async loadSavedLogin() {
+                async googleSignIn() {
+                    if (this.signingIn || !this.tsdbOn) return;
+                    this.signingIn = true;
+                    this.crewError = '';
+                    this.crewNotice = '';
+                    this.pendingSignIn = true;
                     try {
-                        const res = await fetch('admin.json?t=' + Date.now(), { cache: 'no-store' });
-                        if (!res.ok) return null;
-                        const saved = await res.json();
-                        return saved && saved.salt && saved.hash && saved.iterations ? saved : null;
-                    } catch (e) {
-                        return null;
-                    }
-                },
-
-                async loadCrewFile() {
-                    try {
-                        const res = await fetch('crew.json?t=' + Date.now(), { cache: 'no-store' });
-                        if (!res.ok) return null;
-                        const file = await res.json();
-                        return file && file.salt && file.iterations && Array.isArray(file.members) ? file : null;
-                    } catch (e) {
-                        return null;
-                    }
-                },
-
-                async hashLogin(login, salt, iterations) {
-                    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(login), 'PBKDF2', false, ['deriveBits']);
-                    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256);
-                    return this.toBase64(new Uint8Array(bits));
-                },
-
-                toBase64(bytes) {
-                    return btoa(String.fromCharCode(...bytes));
-                },
-
-                fromBase64(text) {
-                    return Uint8Array.from(atob(text.replace(/\s/g, '')), c => c.charCodeAt(0));
-                },
-
-                // Reads straight from GitHub, because the public copy can be a minute old
-                // and saving from it would lose a login added moments earlier.
-                async readCrewFile() {
-                    try {
-                        const file = await this.github(`/contents/crew.json?ref=${GITHUB.branch}`);
-                        return JSON.parse(new TextDecoder().decode(this.fromBase64(file.content)));
+                        await tsdb.signInWithGoogle();
                     } catch (err) {
-                        if (err.status !== 404) throw err;
-                        return { salt: this.toBase64(crypto.getRandomValues(new Uint8Array(16))), iterations: LOGIN_ITERATIONS, members: [] };
-                    }
-                },
-
-                async writeCrewFile(file, message) {
-                    await this.commitFiles(message, [
-                        { path: 'crew.json', mode: '100644', type: 'blob', content: JSON.stringify(file, null, 2) + '\n' }
-                    ]);
-                    this.crew = file.members;
-                },
-
-                async addCrewMember() {
-                    if (this.savingCrew) return;
-                    const name = this.crewNew.name.trim();
-                    const login = this.crewNew.login.trim().toLowerCase();
-                    const fail = (message) => { this.crewState = 'error'; this.crewMessage = message; };
-
-                    if (!this.ghToken) return fail('This device needs connecting first. See First-time setup in Help & Guides.');
-                    if (!name) return fail('Please enter their name.');
-                    if (login.length < 6) return fail('Their login needs at least 6 characters.');
-
-                    this.savingCrew = true;
-                    this.crewState = '';
-                    this.crewMessage = 'Saving...';
-                    try {
-                        const saved = await this.loadSavedLogin();
-                        if (saved && await this.hashLogin(login, this.fromBase64(saved.salt), saved.iterations) === saved.hash) {
-                            return fail("That's already in use. Please choose a different login.");
-                        }
-                        const file = await this.readCrewFile();
-                        const hash = await this.hashLogin(login, this.fromBase64(file.salt), file.iterations);
-                        if (file.members.some(m => m.hash === hash)) {
-                            return fail("That's already in use. Please choose a different login.");
-                        }
-                        file.members.push({ id: this.newId('crew'), name, role: this.crewNew.role, hash });
-                        await this.writeCrewFile(file, 'Add crew login');
-                        this.crewNew = { name: '', role: this.crewNew.role, login: '' };
-                        this.crewState = 'ok';
-                        this.crewMessage = 'Added! ' + name + ' can sign in after about a minute.';
-                    } catch (err) {
-                        fail(this.githubProblem(err));
+                        this.pendingSignIn = false;
+                        this.crewError = authProblem(err);
                     } finally {
-                        this.savingCrew = false;
+                        this.signingIn = false;
                     }
                 },
 
-                async removeCrewMember(member) {
-                    if (this.savingCrew) return;
-                    if (!this.ghToken) {
-                        this.crewState = 'error';
-                        this.crewMessage = 'This device needs connecting first. See First-time setup in Help & Guides.';
+                async forgotPassword() {
+                    this.crewError = '';
+                    this.crewNotice = '';
+                    if (!this.crewEmail) {
+                        this.crewError = 'Type your email above first.';
                         return;
                     }
-                    if (!confirm('Remove the login for ' + member.name + '?')) return;
-
-                    this.savingCrew = true;
-                    this.crewState = '';
-                    this.crewMessage = 'Saving...';
                     try {
-                        const file = await this.readCrewFile();
-                        file.members = file.members.filter(m => m.id !== member.id);
-                        await this.writeCrewFile(file, 'Remove crew login');
-                        this.crewState = 'ok';
-                        this.crewMessage = 'Removed. Their login stops working in about a minute.';
+                        await tsdb.resetPassword(this.crewEmail);
                     } catch (err) {
-                        this.crewState = 'error';
-                        this.crewMessage = this.githubProblem(err);
-                    } finally {
-                        this.savingCrew = false;
+                        if (err && err.code === 'auth/network-request-failed') {
+                            this.crewError = authProblem(err);
+                            return;
+                        }
                     }
+                    // The same message either way, so the box doesn't reveal who has an account.
+                    this.crewNotice = 'If that email has an account, a password reset link is on its way.';
                 },
 
-                async changeLogin() {
-                    if (this.savingLogin) return;
-                    const login = this.newLogin.trim().toLowerCase();
-                    const fail = (message) => { this.loginState = 'error'; this.loginMessage = message; };
-
-                    if (!this.ghToken) return fail('This device needs connecting first. See First-time setup in Help & Guides.');
-                    if (login.length < 6) return fail('Please use at least 6 characters.');
-                    if (login !== this.newLoginRepeat.trim().toLowerCase()) return fail("The two boxes don't match.");
-
-                    this.savingLogin = true;
-                    this.loginState = '';
-                    this.loginMessage = 'Saving...';
-                    try {
-                        const salt = crypto.getRandomValues(new Uint8Array(16));
-                        const hash = await this.hashLogin(login, salt, LOGIN_ITERATIONS);
-                        const record = { salt: this.toBase64(salt), iterations: LOGIN_ITERATIONS, hash };
-                        await this.commitFiles('Update admin login', [
-                            { path: 'admin.json', mode: '100644', type: 'blob', content: JSON.stringify(record, null, 2) + '\n' }
-                        ]);
-                        this.newLogin = '';
-                        this.newLoginRepeat = '';
-                        this.usingStarterLogin = false;
-                        this.loginState = 'ok';
-                        this.loginMessage = 'Saved! Your new login will work in about a minute.';
-                    } catch (err) {
-                        fail(this.githubProblem(err));
-                    } finally {
-                        this.savingLogin = false;
-                    }
-                },
-
-                signOut() {
+                async signOut() {
                     if (this.dirty && !confirm('You have changes that are not published. Sign out and lose them?')) return;
-                    // Reload so any unpublished edits are thrown away.
+                    // Reload afterwards so nothing from this session stays on screen.
                     this.dirty = false;
+                    await this.stopCamera();
+                    try { if (tsdb && tsdb.configured) await tsdb.signOut(); } catch (e) { /* reload anyway */ }
                     window.location.reload();
+                },
+
+                async changePassword() {
+                    const a = this.account;
+                    if (a.busy) return;
+                    const fail = (message) => { a.state = 'error'; a.message = message; };
+                    if (a.next.length < 8) return fail('Use at least 8 characters.');
+                    if (a.next !== a.repeat) return fail("The two new passwords don't match.");
+                    a.busy = true;
+                    a.state = '';
+                    a.message = 'Saving...';
+                    try {
+                        await tsdb.changePassword(a.current, a.next);
+                        Object.assign(a, { current: '', next: '', repeat: '', state: 'ok', message: 'Password changed.' });
+                    } catch (err) {
+                        fail(authProblem(err));
+                    } finally {
+                        a.busy = false;
+                    }
+                },
+
+                // ---- Team ----
+
+                get sortedTeam() {
+                    const order = { admin: 0, staff: 1, bouncer: 2, removed: 3 };
+                    return [...this.team].sort((x, y) => ((order[x.role] ?? 9) - (order[y.role] ?? 9)) || String(x.name).localeCompare(String(y.name)));
+                },
+
+                makePassword() {
+                    const letters = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
+                    return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => letters[b % letters.length]).join('');
+                },
+
+                async addMember() {
+                    const m = this.newMember;
+                    if (m.busy) return;
+                    const fail = (message) => { m.state = 'error'; m.message = message; };
+                    if (!m.name) return fail('Enter their name.');
+                    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m.email)) return fail('Enter a valid email.');
+                    if (m.method === 'password' && m.password.length < 8) return fail('The temporary password needs at least 8 characters. Press "Make one".');
+                    m.busy = true;
+                    m.state = '';
+                    m.message = 'Adding...';
+                    try {
+                        let added;
+                        if (m.method === 'google') {
+                            await tsdb.inviteMember({ name: m.name, email: m.email, role: m.role }, this.me);
+                            added = m.name + ' can now sign in with Google using ' + m.email.toLowerCase() + '.';
+                        } else {
+                            await tsdb.addMember({ name: m.name, email: m.email, password: m.password, role: m.role }, this.me);
+                            added = m.name + ' can now sign in with ' + m.email + ' and the temporary password.';
+                        }
+                        Object.assign(m, { name: '', email: '', password: '', state: 'ok', message: added });
+                    } catch (err) {
+                        fail(authProblem(err));
+                    } finally {
+                        m.busy = false;
+                    }
+                },
+
+                async setMemberRole(member, role) {
+                    const question = role === 'removed'
+                        ? 'Remove ' + member.name + "? They'll lose access straight away."
+                        : 'Restore ' + member.name + ' as a bouncer?';
+                    if (!confirm(question)) return;
+                    try {
+                        await tsdb.setMemberRole(member, role, this.me);
+                    } catch (err) {
+                        alert(authProblem(err));
+                    }
+                },
+
+                async cancelInvite(invite) {
+                    if (!confirm('Cancel the invite for ' + invite.name + '?')) return;
+                    try {
+                        await tsdb.cancelInvite(invite.id);
+                    } catch (err) {
+                        alert(authProblem(err));
+                    }
+                },
+
+                async sendReset(email) {
+                    try {
+                        await tsdb.resetPassword(email);
+                        alert('Password reset email sent to ' + email + '.');
+                    } catch (err) {
+                        alert(authProblem(err));
+                    }
+                },
+
+                // ---- Tickets ----
+
+                eventById(id) {
+                    return this.events.find((ev) => ev.id === id) || null;
+                },
+
+                capacityFor(eventId) {
+                    const ev = this.eventById(eventId);
+                    return ev && Number(ev.capacity) > 0 ? Math.floor(Number(ev.capacity)) : 0;
+                },
+
+                issuedFor(eventId) {
+                    return this.tickets.filter((t) => t.eventId === eventId && t.status !== 'void').length;
+                },
+
+                usedFor(eventId) {
+                    return this.tickets.filter((t) => t.eventId === eventId && t.status === 'used').length;
+                },
+
+                // Payment references come from the admin-only ticket records, never from the door log.
+                get ticketsById() {
+                    return new Map(this.tickets.map((t) => [t.id, t]));
+                },
+
+                paymentFor(ticketId) {
+                    const ticket = ticketId ? this.ticketsById.get(ticketId) : null;
+                    return ticket ? ticket.paymentRef || '' : '';
+                },
+
+                // With a search, look across every event; otherwise show the chosen event.
+                get shownTickets() {
+                    const clean = (value) => String(value || '').toLowerCase().replace(/-/g, '');
+                    const q = clean(this.ticketSearch.trim());
+                    return this.tickets
+                        .filter((t) => (q ? [t.holderName, t.email, t.id, t.paymentRef].some((v) => clean(v).includes(q)) : t.eventId === this.issue.eventId))
+                        .slice(0, 300);
+                },
+
+                async issueTicketsNow() {
+                    const s = this.issue;
+                    if (s.busy) return;
+                    const fail = (message) => { s.state = 'error'; s.message = message; };
+                    const ev = this.eventById(s.eventId);
+                    const count = Math.floor(Number(s.count));
+                    if (!ev) return fail('Choose an event.');
+                    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email)) return fail("Enter the buyer's email.");
+                    if (!(count >= 1 && count <= 20)) return fail('Choose between 1 and 20 tickets.');
+
+                    s.busy = true;
+                    s.state = '';
+                    s.message = 'Checking...';
+                    s.lastOrder = null;
+                    try {
+                        if (s.paymentRef) {
+                            const existing = await tsdb.ticketsForPayment(s.paymentRef);
+                            if (existing.length && !confirm('This Stripe payment already has ' + existing.length + ' ticket(s). Create more anyway?')) {
+                                s.message = 'Nothing created.';
+                                return;
+                            }
+                        } else if (!confirm("You haven't added the Stripe payment ID, so the site can't warn you about issuing twice. Create anyway?")) {
+                            s.message = 'Nothing created.';
+                            return;
+                        }
+                        const capacity = this.capacityFor(ev.id);
+                        if (capacity && this.issuedFor(ev.id) + count > capacity
+                            && !confirm('This takes ' + (ev.title || 'this event') + ' over its limit of ' + capacity + ' tickets. Create anyway?')) {
+                            s.message = 'Nothing created.';
+                            return;
+                        }
+                        const eventTitle = (ev.title || 'Event').slice(0, 120);
+                        const codes = await tsdb.issueTickets({ eventId: ev.id, eventTitle, holderName: s.holderName, email: s.email, paymentRef: s.paymentRef, count }, this.me);
+                        s.lastOrder = { email: s.email, holderName: s.holderName, eventTitle, codes };
+                        s.state = 'ok';
+                        s.message = codes.length + (codes.length === 1 ? ' ticket' : ' tickets') + ' created.';
+                        Object.assign(s, { email: '', holderName: '', paymentRef: '', count: 1 });
+                    } catch (err) {
+                        fail(authProblem(err));
+                    } finally {
+                        s.busy = false;
+                    }
+                },
+
+                orderLinks(order) {
+                    if (!order || !tsdb) return '';
+                    return order.codes.map((code) => tsdb.ticketLink(code, order.eventTitle)).join('\n');
+                },
+
+                mailtoFor(order) {
+                    if (!order || !tsdb) return '#';
+                    const many = order.codes.length > 1;
+                    const brand = ((this.text.brandBefore || '') + ' ' + (this.text.brandHighlight || '')).trim();
+                    const body = [
+                        'Hi' + (order.holderName ? ' ' + order.holderName : '') + ',',
+                        '',
+                        'Thanks for buying ' + (many ? order.codes.length + ' tickets' : 'a ticket') + ' for ' + order.eventTitle + '. '
+                            + (many ? 'Each ticket has its own link with a QR code:' : 'Your ticket and its QR code are here:'),
+                        '',
+                        this.orderLinks(order),
+                        '',
+                        "Show the QR code at the door. A screenshot works. Each ticket can only be scanned once, so please don't share it.",
+                        '',
+                        'See you there,',
+                        brand
+                    ].join('\n');
+                    return 'mailto:' + encodeURIComponent(order.email)
+                        + '?subject=' + encodeURIComponent('Your ticket: ' + order.eventTitle)
+                        + '&body=' + encodeURIComponent(body);
+                },
+
+                markOrderSent(order) {
+                    if (!order || !tsdb || !tsdb.configured) return;
+                    order.codes.forEach((code) => tsdb.markSent(code).catch(() => { /* only a reminder */ }));
+                },
+
+                async cancelTicket(ticket) {
+                    const reason = prompt('Cancel this ticket for ' + (ticket.holderName || ticket.email) + '? It will show red at the door.\n\nReason (optional):', 'Refunded');
+                    if (reason === null) return;
+                    try {
+                        await tsdb.cancelTicket(ticket.id, reason.slice(0, 200), this.me);
+                    } catch (err) {
+                        alert(authProblem(err));
+                    }
+                },
+
+                showTicketQr(ticket) {
+                    const link = tsdb.ticketLink(ticket.id, ticket.eventTitle);
+                    this.qrModal = { open: true, title: ticket.eventTitle, name: ticket.holderName || ticket.email, svg: tsdb.qrSvg(link), formatted: tsdb.formatCode(ticket.id), link };
+                },
+
+                statusLabel(ticket) {
+                    if (ticket.status === 'used') return 'Used ' + this.fmtTime(ticket.usedAt) + (ticket.usedByName ? ' by ' + ticket.usedByName : '');
+                    if (ticket.status === 'void') return 'Cancelled' + (ticket.voidReason ? ': ' + ticket.voidReason : '');
+                    return 'Valid';
+                },
+
+                statusClass(status) {
+                    if (status === 'valid') return 'text-lime-400';
+                    if (status === 'used') return 'text-zinc-400';
+                    return 'text-red-400';
+                },
+
+                formatCode(code) {
+                    return tsdb && code ? tsdb.formatCode(code) : (code || '');
+                },
+
+                fmtTime(ts) {
+                    const date = ts && typeof ts.toDate === 'function' ? ts.toDate() : null;
+                    return date ? date.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+                },
+
+                phoneDigits(phone) {
+                    return String(phone || '').replace(/[^+0-9]/g, '');
+                },
+
+                async copyText(text) {
+                    try {
+                        await navigator.clipboard.writeText(text);
+                        alert('Copied.');
+                    } catch (e) {
+                        prompt('Copy this:', text);
+                    }
+                },
+
+                downloadCsv(filename, rows) {
+                    // A cell starting with = + - or @ could run as a formula in a spreadsheet, so it gets a ' first.
+                    const cell = (value) => {
+                        const s = value == null ? '' : String(value);
+                        return '"' + (/^[=+\-@\t\r]/.test(s) ? "'" + s : s).replace(/"/g, '""') + '"';
+                    };
+                    const csv = rows.map((row) => row.map(cell).join(',')).join('\r\n');
+                    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = filename;
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 2000);
+                },
+
+                exportTickets() {
+                    this.downloadCsv('tickets.csv', [
+                        ['Code', 'Event', 'Name', 'Email', 'Stripe payment', 'Status', 'Issued', 'Emailed', 'Used', 'Used by', 'Cancel reason'],
+                        ...this.tickets.map((t) => [this.formatCode(t.id), t.eventTitle, t.holderName, t.email, t.paymentRef, t.status,
+                            this.fmtTime(t.issuedAt), this.fmtTime(t.sentAt), this.fmtTime(t.usedAt), t.usedByName, t.voidReason])
+                    ]);
+                },
+
+                exportRsvps() {
+                    this.downloadCsv('rsvps.csv', [
+                        ['Name', 'Phone', 'Event', 'Sent', 'Status'],
+                        ...this.rsvps.map((r) => [r.name, r.phone, r.eventTitle, this.fmtTime(r.createdAt), r.status])
+                    ]);
+                },
+
+                exportScans() {
+                    this.downloadCsv('door-log.csv', [
+                        ['Time', 'Result', 'Name', 'Ticket', 'Stripe payment', 'Event', 'Scanned by', 'First used', 'First used by'],
+                        ...this.scans.map((s) => [this.fmtTime(s.at), this.resultLabel(s.result), s.holderName, s.ticketId ? this.formatCode(s.ticketId) : s.code,
+                            this.paymentFor(s.ticketId), s.eventTitle, s.byName, this.fmtTime(s.firstUsedAt), s.firstUsedByName])
+                    ]);
+                },
+
+                // ---- RSVPs ----
+
+                openRsvp(event) {
+                    this.rsvp = { eventId: event.id || 'event', eventTitle: event.title || '', name: '', phone: '', website: '', busy: false, error: '', done: false };
+                    this.rsvpModalOpen = true;
+                },
+
+                closeRsvp() {
+                    this.rsvpModalOpen = false;
+                },
+
+                async sendRsvp() {
+                    const r = this.rsvp;
+                    if (r.busy) return;
+                    r.error = '';
+                    if (r.website) { r.done = true; return; } // only bots fill in the hidden box
+                    if (!r.name) { r.error = 'Enter your name.'; return; }
+                    if (!/^[+]?[0-9 ()-]{7,20}$/.test(r.phone)) { r.error = 'Enter a valid mobile number.'; return; }
+                    if (!this.tsdbOn) { r.error = "RSVPs aren't open yet. Message us on socials instead."; return; }
+                    r.busy = true;
+                    try {
+                        await withTimeout(tsdb.sendRsvp({
+                            eventId: String(r.eventId).slice(0, 40),
+                            eventTitle: String(r.eventTitle).slice(0, 120),
+                            name: r.name.slice(0, 80),
+                            phone: r.phone
+                        }), 15000);
+                        r.done = true;
+                    } catch (err) {
+                        r.error = "Couldn't send. Check your signal and try again.";
+                    } finally {
+                        r.busy = false;
+                    }
+                },
+
+                async setRsvpStatus(entry, status) {
+                    try {
+                        await tsdb.setRsvpStatus(entry.id, status);
+                    } catch (err) {
+                        alert(authProblem(err));
+                    }
+                },
+
+                async deleteRsvp(entry) {
+                    if (!confirm('Delete the RSVP from ' + entry.name + '? Their name and number will be gone for good.')) return;
+                    try {
+                        await tsdb.deleteRsvp(entry.id);
+                    } catch (err) {
+                        alert(authProblem(err));
+                    }
                 },
 
                 toggleHelp(id) {
@@ -1438,10 +1983,16 @@
                         return;
                     }
 
-                    const allLinks = [...this.events, ...this.merch].map(item => item.paymentLink || '');
-                    if (allLinks.some(link => SECRET_KEY_PATTERN.test(link))) {
+                    if (this.contentLoadFailed) {
                         this.publishState = 'error';
-                        this.publishMessage = 'Not published: a SECRET key was pasted into a payment link box. Remove it first.';
+                        this.publishMessage = "Not published: the live site's content didn't load on this device, so publishing would overwrite it. Refresh the page and try again.";
+                        return;
+                    }
+
+                    const badLink = [...this.events, ...this.merch].find(item => item.paymentLink && this.linkProblem(item.paymentLink));
+                    if (badLink) {
+                        this.publishState = 'error';
+                        this.publishMessage = 'Not published: the payment link for "' + (badLink.title || 'an item') + '" has a problem. ' + this.linkProblem(badLink.paymentLink);
                         return;
                     }
 
@@ -1452,6 +2003,7 @@
                             text: this.text, logo: this.logo, events: this.events, merch: this.merch, sections: this.sections
                         }));
                         [...content.events, ...content.merch].forEach(item => { item.price = Number(item.price) || 0; });
+                        content.events.forEach(ev => { ev.capacity = Math.max(0, Math.floor(Number(ev.capacity) || 0)); });
 
                         // Swap new photos for file paths and queue them for upload.
                         const paths = { ...this.uploadedImages };
@@ -1467,7 +2019,11 @@
                             item.image = paths[item.image];
                         });
 
-                        const tree = [{ path: 'content.json', mode: '100644', type: 'blob', content: JSON.stringify(content, null, 2) + '\n' }];
+                        const contentJson = JSON.stringify(content, null, 2) + '\n';
+                        if (SECRET_KEY_PATTERN.test(contentJson)) {
+                            throw Object.assign(new Error('secret key'), { userMessage: 'Not published: a secret key was pasted somewhere on the page. Remove it first.' });
+                        }
+                        const tree = [{ path: 'content.json', mode: '100644', type: 'blob', content: contentJson }];
                         for (const image of newImages) {
                             const blob = await this.github('/git/blobs', { method: 'POST', body: JSON.stringify({ content: image.base64, encoding: 'base64' }) });
                             tree.push({ path: image.path, mode: '100644', type: 'blob', sha: blob.sha });
@@ -1481,59 +2037,134 @@
                         this.publishMessage = 'Published! The live site will update in about a minute.';
                     } catch (err) {
                         this.publishState = 'error';
-                        this.publishMessage = this.githubProblem(err);
+                        this.publishMessage = err.userMessage || this.githubProblem(err);
                     } finally {
                         this.publishing = false;
                     }
                 },
 
-                openScanner() {
-                    if (this.role !== 'admin' && this.role !== 'bouncer') return;
-                    this.view = 'scanner';
-                    this.scanStatus = 'idle';
-                    this.scanResult = null;
-                    window.scrollTo(0,0);
-                    
-                    // Allow the DOM a tiny fraction of a second to show the #qr-reader div
-                    setTimeout(() => {
-                        this.html5QrCode = new Html5Qrcode("qr-reader");
-                        const config = { fps: 10, qrbox: { width: 250, height: 250 } };
-                        
-                        // Force back camera on phones
-                        this.html5QrCode.start({ facingMode: "environment" }, config, this.onScanSuccess.bind(this))
-                            .catch(err => {
-                                console.error("Camera error:", err);
-                                alert("Camera access denied or unavailable.");
-                            });
-                    }, 100);
+                // ---- Door scanner ----
+
+                get admittedCount() {
+                    return this.scans.filter((s) => s.result === 'admitted').length;
                 },
 
-                onScanSuccess(decodedText) {
-                    // Prevent rapid multiple scans of the same code
-                    if (this.scanStatus !== 'idle') return; 
+                resultLabel(result) {
+                    return { admitted: 'Let in', already_used: 'Already used', cancelled: 'Cancelled', not_found: 'Not valid', unreadable: 'Not a ticket' }[result] || result;
+                },
 
-                    // Check our simulated database
-                    const ticket = this.mockDatabase[decodedText];
+                get scanTitle() {
+                    return {
+                        checking: 'Checking...', admitted: 'Let in', repeat: 'Let in', already_used: 'Already used',
+                        cancelled: 'Cancelled', not_found: 'Not valid', unreadable: 'Not a ticket', error: 'Not checked'
+                    }[this.scan.state] || '';
+                },
 
-                    if (!ticket) {
-                        this.scanStatus = 'invalid';
-                        this.scanResult = { message: 'INVALID / FAKE TICKET' };
-                    } else if (ticket.scanned) {
-                        this.scanStatus = 'duplicate';
-                        this.scanResult = { message: 'ALREADY SCANNED', time: ticket.scanTime };
-                    } else {
-                        this.scanStatus = 'valid';
-                        this.scanResult = { message: 'ENTRY GRANTED' };
-                        
-                        // Update the database to burn the ticket
-                        ticket.scanned = true;
-                        ticket.scanTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                get scanDetail() {
+                    const r = this.scan.result || {};
+                    const byWhom = r.usedBy && this.me && r.usedBy === this.me.uid ? ' by you' : (r.usedByName ? ' by ' + r.usedByName : '');
+                    switch (this.scan.state) {
+                        case 'admitted': return (r.holderName || 'Ticket holder') + (r.eventTitle ? ' · ' + r.eventTitle : '');
+                        case 'repeat': return (r.holderName || 'Ticket holder') + '. This check went through just before the signal dropped.';
+                        case 'already_used': return 'Used at ' + this.fmtTime(r.usedAt) + byWhom + ". Don't let them in.";
+                        case 'cancelled': return "This ticket was cancelled. Don't let them in.";
+                        case 'not_found': return "Not one of our tickets. Don't let them in.";
+                        case 'unreadable': return "That QR code isn't one of our tickets. Don't let them in.";
+                        case 'error': return "No signal, or the check failed. Don't let them in yet.";
+                        default: return '';
                     }
                 },
 
-                resetScanner() {
-                    this.scanStatus = 'idle';
-                    this.scanResult = null;
+                get scanSubDetail() {
+                    const r = this.scan.result || {};
+                    if (['admitted', 'repeat', 'already_used', 'cancelled'].includes(this.scan.state) && r.code) {
+                        return 'Ticket ' + this.formatCode(r.code);
+                    }
+                    return '';
+                },
+
+                openScanner() {
+                    if (this.role !== 'admin' && this.role !== 'bouncer') return;
+                    this.view = 'scanner';
+                    this.scan = { state: 'idle', result: null, lastText: '' };
+                    window.scrollTo(0,0);
+                    this.$nextTick(() => this.startCamera());
+                },
+
+                // Starts the camera once. Leaving the scanner screen stops it (see init).
+                async startCamera() {
+                    if (camera || cameraStarting || this.view !== 'scanner') return;
+                    if (typeof Html5Qrcode === 'undefined') {
+                        this.cameraMessage = "The camera scanner couldn't load. Type ticket codes in the box below instead.";
+                        return;
+                    }
+                    cameraStarting = true;
+                    this.cameraMessage = '';
+                    const instance = new Html5Qrcode('qr-reader');
+                    try {
+                        await instance.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 240, height: 240 } }, (text) => this.onScanned(text));
+                        camera = instance;
+                        // They may have left the scanner while the camera was starting.
+                        if (this.view !== 'scanner') await this.stopCamera();
+                    } catch (err) {
+                        this.cameraMessage = "Can't use the camera. Allow camera access for this site, or type ticket codes in the box below.";
+                    } finally {
+                        cameraStarting = false;
+                    }
+                },
+
+                async stopCamera() {
+                    const instance = camera;
+                    camera = null;
+                    if (!instance) return;
+                    try { if (instance.isScanning) await instance.stop(); } catch (e) { /* already stopped */ }
+                    try { instance.clear(); } catch (e) { /* nothing to clear */ }
+                },
+
+                onScanned(text) {
+                    if (this.scan.state !== 'idle') return;
+                    try { if (camera) camera.pause(true); } catch (e) { /* keep going */ }
+                    this.checkCode(text, false);
+                },
+
+                checkTypedCode() {
+                    if (!this.typedCode.trim() || this.scan.state !== 'idle') return;
+                    try { if (camera) camera.pause(true); } catch (e) { /* keep going */ }
+                    this.checkCode(this.typedCode, false);
+                    this.typedCode = '';
+                },
+
+                // Every check goes to the database, which decides. A lost connection is
+                // shown as "Not checked" and never as "Let in".
+                async checkCode(text, isRetry) {
+                    this.scan = { state: 'checking', result: null, lastText: text };
+                    if (!this.tsdbOn || !this.me) {
+                        this.scan = { state: 'error', result: null, lastText: text };
+                        return;
+                    }
+                    try {
+                        const result = await withTimeout(tsdb.scan(text, { uid: this.me.uid, name: this.me.name }), 10000);
+                        let state = result.result;
+                        // When "Try again" follows a check that timed out, the first attempt may have
+                        // gone through. If this bouncer marked it used in the last two minutes, it's
+                        // the same person at the door, so let them in.
+                        const usedAt = result.usedAt && typeof result.usedAt.toMillis === 'function' ? result.usedAt.toMillis() : 0;
+                        if (isRetry && state === 'already_used' && result.usedBy === this.me.uid && Date.now() - usedAt < 120000) state = 'repeat';
+                        this.scan = { state, result, lastText: text };
+                        if (navigator.vibrate) navigator.vibrate(state === 'admitted' || state === 'repeat' ? 150 : [100, 80, 100]);
+                    } catch (err) {
+                        console.error('Ticket check failed:', err);
+                        this.scan = { state: 'error', result: null, lastText: text };
+                    }
+                },
+
+                retryScan() {
+                    this.checkCode(this.scan.lastText, true);
+                },
+
+                nextScan() {
+                    this.scan = { state: 'idle', result: null, lastText: '' };
+                    try { if (camera) camera.resume(); } catch (e) { /* keep going */ }
                 }
             }
         }

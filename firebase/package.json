@@ -1,0 +1,15 @@
+{
+  "name": "tsdnbs-firebase",
+  "private": true,
+  "type": "module",
+  "description": "Database security rules for the TSDNBS site, with tests that run against the local Firebase emulator.",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-tsdnbs \"node --test tests/rules.test.mjs\"",
+    "emulators": "firebase emulators:start --only auth,firestore --project demo-tsdnbs"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.3.0",
+    "firebase-tools": "15.36.0"
+  }
+}

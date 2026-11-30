@@ -1,0 +1,209 @@
+rules_version = '2';
+
+// Security rules for the TSDNBS database.
+// Each team member's role lives in /staff/{uid}: admin, bouncer or staff.
+// Buyers' emails and payment details live in /ticketPrivate, which only admins can read.
+// Anything these rules don't allow is refused, whatever the website asks for.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function staffPath() {
+      return /databases/$(database)/documents/staff/$(request.auth.uid);
+    }
+
+    function hasRole(roles) {
+      return signedIn() && exists(staffPath()) && get(staffPath()).data.role in roles;
+    }
+
+    function isAdmin() {
+      return hasRole(['admin']);
+    }
+
+    function isDoor() {
+      return hasRole(['admin', 'bouncer']);
+    }
+
+    function shortText(value, max) {
+      return value is string && value.size() <= max;
+    }
+
+    function requiredText(value, max) {
+      return value is string && value.size() > 0 && value.size() <= max;
+    }
+
+    function ticketPath(ticketId) {
+      return /databases/$(database)/documents/tickets/$(ticketId);
+    }
+
+    function privatePath(ticketId) {
+      return /databases/$(database)/documents/ticketPrivate/$(ticketId);
+    }
+
+    function invitePath(email) {
+      return /databases/$(database)/documents/invites/$(email);
+    }
+
+    // True when the signed-in person has proved they own this email address.
+    // Google accounts always have; email-and-password accounts here never do.
+    function ownsEmail(email) {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == email;
+    }
+
+    // An "admitted" door entry must be saved in the same step as the ticket
+    // being marked used by the same person, so nobody can fake an entry.
+    function admittedTogether(ticketId) {
+      return ticketId is string
+        && getAfter(ticketPath(ticketId)).data.status == 'used'
+        && getAfter(ticketPath(ticketId)).data.usedBy == request.auth.uid
+        && getAfter(ticketPath(ticketId)).data.usedAt == request.time;
+    }
+
+    // Team. Only admins manage roles; everyone signed in can read their own.
+    // Removing someone sets their role to "removed" so they can be restored later.
+    match /staff/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['role', 'name', 'email', 'addedAt', 'addedBy'])
+        && request.resource.data.role in ['admin', 'bouncer', 'staff', 'removed']
+        && requiredText(request.resource.data.name, 60)
+        && shortText(request.resource.data.get('email', ''), 120)
+        && request.resource.data.addedAt == request.time
+        && request.resource.data.addedBy == request.auth.uid
+        // An admin can't take away their own admin role by accident.
+        && (uid != request.auth.uid || request.resource.data.role == 'admin');
+      // Accepting an invite: someone who has proved they own the invited email (for
+      // example by signing in with Google) creates their own record, with exactly the
+      // role and name they were invited with.
+      allow create: if signedIn()
+        && uid == request.auth.uid
+        && ownsEmail(request.auth.token.email.lower())
+        && exists(invitePath(request.auth.token.email.lower()))
+        && request.resource.data.keys().hasOnly(['role', 'name', 'email', 'addedAt', 'addedBy'])
+        && request.resource.data.role == get(invitePath(request.auth.token.email.lower())).data.role
+        && request.resource.data.role in ['admin', 'bouncer', 'staff']
+        && request.resource.data.name == get(invitePath(request.auth.token.email.lower())).data.name
+        && request.resource.data.email == request.auth.token.email.lower()
+        && request.resource.data.addedAt == request.time
+        && request.resource.data.addedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // Invites, keyed by lower-case email. Admins create them; the invited person
+    // can read and use up their own invite once they've proved they own that email.
+    match /invites/{email} {
+      allow get: if isAdmin() || ownsEmail(email);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && email == email.lower()
+        && email.matches('^[^/@ ]+@[^/@ ]+[.][^/@ ]+$')
+        && request.resource.data.keys().hasOnly(['role', 'name', 'addedAt', 'addedBy'])
+        && request.resource.data.role in ['admin', 'bouncer', 'staff']
+        && requiredText(request.resource.data.name, 60)
+        && request.resource.data.addedAt == request.time
+        && request.resource.data.addedBy == request.auth.uid;
+      allow delete: if isAdmin() || ownsEmail(email);
+    }
+
+    // Tickets: what the door needs. Codes are 16 random characters.
+    // Each ticket is created together with its private record, and neither can be overwritten.
+    match /tickets/{ticketId} {
+      allow get: if isDoor();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && ticketId.matches('^[0-9A-HJKMNP-TV-Z]{16}$')
+        && request.resource.data.keys().hasOnly(['eventId', 'eventTitle', 'holderName', 'status', 'issuedAt'])
+        && request.resource.data.status == 'valid'
+        && request.resource.data.issuedAt == request.time
+        && requiredText(request.resource.data.eventId, 40)
+        && requiredText(request.resource.data.eventTitle, 120)
+        && shortText(request.resource.data.holderName, 80)
+        && existsAfter(privatePath(ticketId));
+
+      // Door: a valid ticket can be marked used once, by the person scanning it, at the server's time.
+      allow update: if (isDoor()
+          && resource.data.status == 'valid'
+          && request.resource.data.status == 'used'
+          && request.resource.data.usedBy == request.auth.uid
+          && request.resource.data.usedAt == request.time
+          && shortText(request.resource.data.usedByName, 60)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'usedAt', 'usedBy', 'usedByName']))
+        // Admin: cancel a ticket, for example after a refund.
+        || (isAdmin()
+          && resource.data.status in ['valid', 'used']
+          && request.resource.data.status == 'void'
+          && request.resource.data.voidedBy == request.auth.uid
+          && request.resource.data.voidedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'voidedAt', 'voidedBy']));
+
+      allow delete: if false;
+    }
+
+    // Private ticket details: the buyer's email and Stripe payment. Admins only.
+    match /ticketPrivate/{ticketId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isAdmin()
+        && ticketId.matches('^[0-9A-HJKMNP-TV-Z]{16}$')
+        && request.resource.data.keys().hasOnly(['email', 'paymentRef', 'issuedBy', 'issuedByName', 'issuedAt'])
+        && requiredText(request.resource.data.email, 120)
+        && shortText(request.resource.data.paymentRef, 80)
+        && request.resource.data.issuedBy == request.auth.uid
+        && shortText(request.resource.data.issuedByName, 60)
+        && request.resource.data.issuedAt == request.time
+        && existsAfter(ticketPath(ticketId));
+
+      // Admin: record that the ticket was emailed, or why it was cancelled.
+      allow update: if isAdmin()
+        && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sentAt'])
+              && request.resource.data.sentAt == request.time)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voidReason'])
+              && shortText(request.resource.data.voidReason, 200)));
+
+      allow delete: if false;
+    }
+
+    // Door log. Every scan is recorded and nothing can be edited or deleted.
+    // It holds the name on the ticket, never emails or payment details.
+    match /scans/{scanId} {
+      allow read: if isDoor();
+      allow create: if isDoor()
+        && request.resource.data.keys().hasOnly(['ticketId', 'code', 'result', 'at', 'by', 'byName', 'eventTitle', 'holderName', 'firstUsedAt', 'firstUsedByName'])
+        && request.resource.data.result in ['admitted', 'already_used', 'cancelled', 'not_found', 'unreadable']
+        && request.resource.data.at == request.time
+        && request.resource.data.by == request.auth.uid
+        && shortText(request.resource.data.byName, 60)
+        && shortText(request.resource.data.code, 64)
+        && shortText(request.resource.data.get('ticketId', ''), 16)
+        && shortText(request.resource.data.get('eventTitle', ''), 120)
+        && shortText(request.resource.data.get('holderName', ''), 80)
+        && shortText(request.resource.data.get('firstUsedByName', ''), 60)
+        && (request.resource.data.result != 'admitted' || admittedTogether(request.resource.data.get('ticketId', null)));
+      allow update, delete: if false;
+    }
+
+    // RSVPs. Anyone can send one; only admins can read, update or delete them.
+    match /rsvps/{rsvpId} {
+      allow create: if request.resource.data.keys().hasOnly(['eventId', 'eventTitle', 'name', 'phone', 'createdAt', 'status'])
+        && request.resource.data.status == 'new'
+        && request.resource.data.createdAt == request.time
+        && requiredText(request.resource.data.eventId, 40)
+        && shortText(request.resource.data.eventTitle, 120)
+        && requiredText(request.resource.data.name, 80)
+        && request.resource.data.phone is string
+        && request.resource.data.phone.matches('^[+]?[0-9 ()-]{7,20}$');
+      allow get, list: if isAdmin();
+      allow update: if isAdmin()
+        && request.resource.data.status in ['new', 'contacted']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin();
+    }
+  }
+}
