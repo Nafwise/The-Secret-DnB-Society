@@ -543,6 +543,7 @@
                     <div class="md:col-span-2">
                         <label class="adm-label" for="issue-payment">Stripe payment ID</label>
                         <input id="issue-payment" class="adm-input font-mono" maxlength="80" autocomplete="off" x-model.trim="issue.paymentRef" @input.stop placeholder="pi_...">
+                        <p x-show="paymentRefProblem(issue.paymentRef)" class="text-sm text-red-400 mt-1" x-text="paymentRefProblem(issue.paymentRef)"></p>
                         <p class="text-xs text-zinc-500 mt-1">It's on the payment's page in Stripe. The site uses it to warn you before issuing twice, and it shows in the door log.</p>
                     </div>
                 </div>
@@ -732,7 +733,7 @@
                         <ul>
                             <li><b>The site doesn't check Stripe.</b> The <b>Tickets</b> tab makes a real ticket every time you press <b>Create tickets</b>, whether or not anyone has paid. Only make tickets for payments you can see in Stripe, or for free guest-list tickets you mean to give away.</li>
                             <li><b>Only admins can make tickets.</b> Buyers, bouncers and staff can't.</li>
-                            <li><b>The payment link and the payment ID are different things.</b> The link starts with https://buy.stripe.com/ and goes in <b>Events</b>, so people can pay. The ID starts with <b>pi_</b>, belongs to one payment someone has already made, and goes in <b>Tickets</b>. Putting the link in Tickets doesn't take any money.</li>
+                            <li><b>The payment link and the payment ID are different things.</b> The link starts with https://buy.stripe.com/ and goes in <b>Events</b>, so people can pay. The ID starts with <b>pi_</b>, belongs to one payment someone has already made, and goes in <b>Tickets</b>. The Tickets box won't accept the link.</li>
                             <li><b>Money is only taken</b> when a buyer presses <b>Buy Ticket</b> on the site and pays on Stripe's page.</li>
                             <li><b>Every ticket you make works at the door</b> until you cancel it. If you make one just to test, press <b>Cancel</b> on it in <b>Tickets</b> when you've finished testing.</li>
                         </ul>
@@ -1266,6 +1267,16 @@
                     }
                 },
 
+                // The Tickets tab wants the ID of a payment someone has already made (Stripe's
+                // start with pi_), never the payment link that people pay through.
+                paymentRefProblem(value) {
+                    const ref = String(value || '').trim();
+                    if (!ref) return '';
+                    if (/[:/]|\.(com|link|site)\b/i.test(ref)) return "That's your payment link, not a payment ID. In Stripe, open the payment someone made and copy its ID. It starts with pi_.";
+                    if (/^(pi|ch|py)_[A-Za-z0-9]{8,}$/.test(ref) || /^[A-Za-z0-9]{12,60}$/.test(ref)) return '';
+                    return "That doesn't look like a payment ID. In Stripe it starts with pi_. For a free ticket, leave this box empty.";
+                },
+
                 linkProblem(value) {
                     if (!value) return '';
                     if (SECRET_KEY_PATTERN.test(value)) return "That's a SECRET key. Delete it from this box. Only paste payment links here.";
@@ -1670,6 +1681,8 @@
                     if (!ev) return fail('Choose an event.');
                     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email)) return fail("Enter the buyer's email.");
                     if (!(count >= 1 && count <= 20)) return fail('Choose between 1 and 20 tickets.');
+                    const refProblem = this.paymentRefProblem(s.paymentRef);
+                    if (refProblem) return fail(refProblem);
 
                     s.busy = true;
                     s.state = '';
