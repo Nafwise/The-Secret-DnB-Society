@@ -722,6 +722,77 @@
                 <b>The golden rule:</b> nothing you change reaches the public site until you press <b>Publish to live site</b>. After publishing, wait about a minute, then refresh the page.
             </div>
 
+            <div x-show="role === 'admin'" class="border border-lime-400 bg-zinc-950">
+                <button @click="toggleHelp('start')" class="w-full text-left p-4 font-black uppercase text-lime-400">Start here: set up and test everything, step by step</button>
+                <div x-show="helpOpen === 'start'" class="px-4 pb-4">
+                    <p>Do this once, in order, before you sell any real tickets. It takes about 20 minutes. You'll need this phone, a second phone (or a friend's), your bank card, and a second email address you can check, so you see exactly what a buyer sees.</p>
+
+                    <div class="border border-zinc-700 bg-zinc-900 p-4">
+                        <p class="!mt-0"><b>Read this first: how tickets and payments fit together</b></p>
+                        <ul>
+                            <li><b>The site doesn't check Stripe.</b> The <b>Tickets</b> tab makes a real ticket every time you press <b>Create tickets</b>, whether or not anyone has paid. Only make tickets for payments you can see in Stripe, or for free guest-list tickets you mean to give away.</li>
+                            <li><b>Only admins can make tickets.</b> Buyers, bouncers and staff can't.</li>
+                            <li><b>The payment link and the payment ID are different things.</b> The link starts with https://buy.stripe.com/ and goes in <b>Events</b>, so people can pay. The ID starts with <b>pi_</b>, belongs to one payment someone has already made, and goes in <b>Tickets</b>. Putting the link in Tickets doesn't take any money.</li>
+                            <li><b>Money is only taken</b> when a buyer presses <b>Buy Ticket</b> on the site and pays on Stripe's page.</li>
+                            <li><b>Every ticket you make works at the door</b> until you cancel it. If you make one just to test, press <b>Cancel</b> on it in <b>Tickets</b> when you've finished testing.</li>
+                        </ul>
+                    </div>
+
+                    <p><b>Part 1: put your Stripe link on the site</b></p>
+                    <ol>
+                        <li>If <b>First-time setup</b> (below) says this device isn't connected, paste your GitHub key there and press <b>Connect</b>. You need this to publish, once per phone.</li>
+                        <li>Open <b>Events</b> and find your event.</li>
+                        <li>Untick <b>Underground event</b>. The <b>Payment link (Stripe or Square)</b> box appears. Underground events show "Request RSVP" instead, and hide this box.</li>
+                        <li>Paste your Stripe payment link. It starts with <b>https://buy.stripe.com/</b>. A grey note under the box means it's fine; red means something's wrong with it.</li>
+                        <li>Check the <b>Ticket price</b>, and set <b>Ticket limit</b> to how many you're selling, for example 80.</li>
+                        <li>Press <b>Publish to live site</b>. Wait about a minute, then open the site on the other phone. Your event should now say <b>Buy Ticket</b> with the price.</li>
+                    </ol>
+
+                    <p><b>Part 2: switch on Stripe's emails</b> (in Stripe, not here)</p>
+                    <p>This site doesn't send emails by itself. Stripe sends the buyer a receipt and tells you about each sale. You send the ticket yourself, from your own email, in Part 4.</p>
+                    <ol>
+                        <li>In Stripe, open <b>Settings</b>, then <b>Customer emails</b>, and turn on <b>Successful payments</b> and <b>Refunds</b>. That's the buyer's receipt.</li>
+                        <li>In Stripe, open your profile, then <b>Communication preferences</b>, and turn on emails for <b>successful payments</b>. That's your "someone paid" email.</li>
+                        <li>Open your payment link in Stripe. Turn on <b>Limit the number of payments</b>, and under <b>After payment</b> add a message such as: "Thanks! Your QR ticket will be emailed to you within 24 hours. Check your spam folder." The limit counts payments, not tickets, so if people can buy several in one go, keep an eye on the count in <b>Tickets</b> too.</li>
+                    </ol>
+                    <p>Stripe's menu names change now and then. If you can't find one, type it into the search bar at the top of Stripe.</p>
+
+                    <p><b>Part 3: make a test payment</b></p>
+                    <ol>
+                        <li>On the other phone, open the site and press <b>Buy Ticket</b>.</li>
+                        <li>Pay with your own card, and enter your second email address as the buyer's email.</li>
+                        <li>Check both emails arrive: Stripe's "you've been paid" email to you, and the receipt to the second address. Check spam folders too.</li>
+                        <li>In Stripe, open that payment. Copy its ID, which starts with <b>pi_</b> (on a computer it's also the end of that page's web address). Note the buyer's email too.</li>
+                    </ol>
+
+                    <p><b>Part 4: issue and send the ticket</b> (you'll do this for every real sale)</p>
+                    <ol>
+                        <li>Open <b>Tickets</b>. Choose the event, then enter how many tickets they paid for, the buyer's email, their name, and the payment ID from Part 3 (the one starting <b>pi_</b>, not your payment link).</li>
+                        <li>Press <b>Create tickets</b>.</li>
+                        <li>Press <b>Email ticket</b>. Your email app opens with the ticket link already written in. Press send. If the wrong app opens, or nothing happens, press <b>Copy link</b> instead and paste it into an email or message yourself.</li>
+                        <li>On the other phone, open that email and tap the link. The QR ticket appears. Take a screenshot, like a buyer would.</li>
+                    </ol>
+
+                    <p><b>Part 5: test the door</b> (this is exactly what bouncers see)</p>
+                    <ol>
+                        <li>On this phone, open <b>Door Log</b> and press <b>Open scanner</b>. Allow the camera when your phone asks.</li>
+                        <li>Scan the QR on the other phone. It should go <b>green</b>: "Let in".</li>
+                        <li>Scan it again. It should go <b>red</b>: "Already used", with the time. That's what anyone with a copied screenshot gets.</li>
+                        <li>Open <b>Door Log</b>. Both scans are listed, with the payment ID next to them.</li>
+                    </ol>
+
+                    <p><b>Part 6: test a refund</b></p>
+                    <ol>
+                        <li>In Stripe, refund the test payment. The second email address gets a refund email. Stripe keeps its small fee (around 35p).</li>
+                        <li>Here, open <b>Tickets</b>, find the test ticket and press <b>Cancel</b>, then <b>OK</b>.</li>
+                        <li>Scan it once more. It should go <b>red</b>: "Cancelled".</li>
+                    </ol>
+
+                    <p>If all of that worked, you're ready. For every real sale, repeat <b>Part 4</b>. The test ticket stays in your lists marked as cancelled, and doesn't count towards your ticket limit.</p>
+                    <p>Next, add your bouncers (see <b>Add bouncers and staff</b> below), and have each of them do Part 5 on their own phone at the venue.</p>
+                </div>
+            </div>
+
             <div class="border border-zinc-800 bg-zinc-950">
                 <button @click="toggleHelp('setup')" class="w-full text-left p-4 font-black uppercase">First-time setup: connect this device</button>
                 <div x-show="helpOpen === 'setup'" class="px-4 pb-4">
@@ -783,6 +854,7 @@
                     <p><b>Good to know</b></p>
                     <ul>
                         <li>Until an item has a link, it shows "on sale soon" and can't be bought.</li>
+                        <li><b>Underground</b> events show "Request RSVP" and hide the payment link box. To sell tickets for an event, untick <b>Underground event</b> on it.</li>
                         <li>Every sale appears in your Stripe or Square dashboard.</li>
                         <li>For now, ticket QR codes are issued by hand after each payment. See "Selling tickets" below.</li>
                     </ul>
@@ -841,11 +913,12 @@
                 <button @click="toggleHelp('selling')" class="w-full text-left p-4 font-black uppercase">Selling tickets (for now)</button>
                 <div x-show="helpOpen === 'selling'" class="px-4 pb-4">
                     <p>Until the full version is ready, each ticket is issued by hand after Stripe takes the payment.</p>
+                    <p>The site doesn't check Stripe for you: <b>Create tickets</b> always makes a real ticket that works at the door. Only make tickets for payments you can see in Stripe.</p>
                     <ol>
-                        <li>Stripe emails you when someone pays. Open that payment in Stripe and copy its ID (it starts with <b>pi_</b>) and the buyer's email.</li>
+                        <li>Stripe emails you when someone pays. Open that payment in Stripe and copy its ID (it starts with <b>pi_</b>; it's not your payment link) and the buyer's email.</li>
                         <li>Open <b>Tickets</b>, choose the event, and fill in the email, how many tickets they paid for, their name if you know it, and the payment ID.</li>
                         <li>Press <b>Create tickets</b>. If that payment already has tickets, the site asks before making more.</li>
-                        <li>Press <b>Email ticket</b>. Your email app opens with their ticket link filled in. Press send.</li>
+                        <li>Press <b>Email ticket</b>. Your email app opens with their ticket link filled in. Press send. If your email app doesn't open, press <b>Copy link</b> and paste it into an email or message yourself.</li>
                     </ol>
                     <ul>
                         <li><b>Refunds:</b> refund in Stripe, then press <b>Cancel</b> on their ticket so it shows red at the door.</li>
@@ -863,8 +936,9 @@
                         <li>They point the camera at the ticket's QR code.</li>
                         <li><b>Green</b> means let them in. The ticket is now used, on every phone.</li>
                         <li><b>Red</b> means don't let them in: already used (it shows when and by whom), cancelled, or not one of yours.</li>
-                        <li><b>Amber</b> means it couldn't be checked, usually because there's no signal. Never let anyone in on amber. Press <b>Try again</b>.</li>
-                        <li>If someone's phone has died, type the code printed under their QR.</li>
+                        <li><b>Amber</b> means it couldn't be checked, usually because there's no signal. Never let anyone in on amber. Press <b>Try again</b> rather than scanning them again.</li>
+                        <li>If the camera won't read a QR (cracked screen, glare), type the code printed under it.</li>
+                        <li>If someone's phone has died, find their name in <b>Tickets</b> on your phone and read their code out to the bouncer.</li>
                     </ol>
                     <ul>
                         <li>The door log shows every scan, live, to you and the bouncers. Nobody can edit or delete it.</li>
@@ -1099,7 +1173,7 @@
                 scan: { state: 'idle', result: null, lastText: '' },
                 typedCode: '',
                 cameraMessage: '',
-                helpOpen: 'setup',
+                helpOpen: 'start',
                 dirty: false,
                 publishing: false,
                 publishState: '',
