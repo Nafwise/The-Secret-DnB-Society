@@ -24,7 +24,8 @@
       "price": 10,
       "isUnderground": true,
       "image": "images/the-rise-of-aquarians-1796056011725-0.jpg",
-      "paymentLink": ""
+      "paymentLink": "",
+      "capacity": 0
     }
   ],
   "merch": [],
